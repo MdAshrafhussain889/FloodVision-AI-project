@@ -1,0 +1,26 @@
+# ── Data (84 GB — too large for GitHub) ─────────────────────────────────────
+# Use 01_data_collection/download_all.py + 02_data_preprocessing/* instead.
+data/raw/
+data/processed/
+
+# ── Models ──────────────────────────────────────────────────────────────────
+# Trained weights in models/ ARE committed so the project runs out of the box.
+# Only the base YOLO checkpoint at the repo root is excluded.
+/yolo11m.pt
+
+# ── Generated artifacts ─────────────────────────────────────────────────────
+experiments/
+results/
+runs/
+*.pkl
+*.cache
+__pycache__/
+*.pyc
+*.swp
+*.log
+.DS_Store
+.env
+
+# ── Frontend ────────────────────────────────────────────────────────────────
+node_modules/
+07_deployment/floodvision-ui/dist/

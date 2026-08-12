@@ -1,0 +1,21 @@
+<svg width="900" height="550" viewBox="0 0 900 550" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#2563EB" stroke-width="1">
+    <path d="M-20 240 C 120 200, 260 280, 420 230 S 700 200, 920 250" opacity="0.05"/>
+    <path d="M-20 280 C 120 240, 260 320, 420 270 S 700 240, 920 290" opacity="0.06"/>
+    <path d="M-20 320 C 120 280, 260 360, 420 310 S 700 280, 920 330" opacity="0.07"/>
+    <path d="M-20 360 C 120 320, 260 400, 420 350 S 700 320, 920 370" opacity="0.09"/>
+    <path d="M-20 400 C 120 360, 260 440, 420 390 S 700 360, 920 410" opacity="0.1"/>
+    <path d="M-20 440 C 120 400, 260 480, 420 430 S 700 400, 920 450" opacity="0.12"/>
+    <path d="M-20 480 C 120 440, 260 520, 420 470 S 700 440, 920 490" opacity="0.13"/>
+  </g>
+  <g fill="none" stroke="#2563EB" opacity="0.06">
+    <circle cx="470" cy="150" r="55" stroke-width="0.75"/>
+    <circle cx="470" cy="150" r="90" stroke-width="0.75"/>
+    <circle cx="470" cy="150" r="125" stroke-width="0.75"/>
+    <circle cx="470" cy="150" r="160" stroke-width="0.75"/>
+  </g>
+  <g fill="none" stroke="#22C55E" opacity="0.05">
+    <circle cx="130" cy="90" r="40" stroke-width="0.75"/>
+    <circle cx="130" cy="90" r="70" stroke-width="0.75"/>
+  </g>
+</svg>

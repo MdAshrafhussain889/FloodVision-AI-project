@@ -1,0 +1,55 @@
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from ultralytics import YOLO
+from utils.paths import PROCESSED_DIR, MODELS_DIR
+
+def main():
+    print("Training detector...")
+
+    data_yaml = PROCESSED_DIR / "monpara" / "dataset.yaml"
+    if not data_yaml.exists():
+        data_yaml.parent.mkdir(parents=True, exist_ok=True)
+        data_yaml.write_text(f"""path: {PROCESSED_DIR / 'monpara'}
+train: train/images
+val: val/images
+test: test/images
+nc: 1
+names: ['person']
+""")
+
+    model = YOLO("yolo11m.pt")
+
+    model.train(
+        data=str(data_yaml),
+        epochs=200,
+        imgsz=640,
+        batch=16,
+        lr0=1e-4,
+        lrf=1e-5,
+        momentum=0.937,
+        weight_decay=5e-4,
+        warmup_epochs=3,
+        cos_lr=True,
+        optimizer="AdamW",
+        augment=True,
+        mosaic=1.0,
+        mixup=0.1,
+        copy_paste=0.1,
+        device="cuda" if __import__("torch").cuda.is_available() else "cpu",
+        project=str(MODELS_DIR / "detector"),
+        name="yolo11m_monpara_v2",
+        exist_ok=True,
+        pretrained=True,
+        patience=30,
+        save=True,
+        verbose=True,
+    )
+
+    val_metrics = model.val(data=str(data_yaml))
+    print(f"\n  Final mAP50: {val_metrics.box.map50:.4f}")
+    print(f"  Final mAP50-95: {val_metrics.box.map:.4f}")
+
+if __name__ == "__main__":
+    main()
