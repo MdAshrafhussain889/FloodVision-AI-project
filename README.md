@@ -46,11 +46,16 @@ streamlit run 07_deployment/ui.py
 # 3b. OR FastAPI backend → http://localhost:5678/docs
 python 07_deployment/api.py
 
+# (Optional) require a Bearer token on the API:
+FLOODVISION_API_TOKEN=change-me python 07_deployment/api.py
+
 # 3c. OR React dev server → http://localhost:5173  (proxies /api to the backend on 5678)
 cd 07_deployment/floodvision-ui && npm run dev
 ```
 
 The model weights in `models/` are loaded automatically. If a checkpoint is missing or corrupt, the API logs a warning and continues running (the affected stage is skipped).
+
+**API security** (all optional, env-driven): set `FLOODVISION_API_TOKEN` to require `Authorization: Bearer <token>` on `/api/inference*` (health stays public; when unset the API warns and runs open). `FLOODVISION_CORS_ORIGINS` (comma-separated) overrides the default CORS allow-list, which is limited to the local Streamlit UI. Uploads are capped at 10 MB images / 50 MB videos, images at 50 MP, videos at 1000 frames, and only allow-listed formats are accepted.
 
 ---
 

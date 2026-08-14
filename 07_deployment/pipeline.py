@@ -8,8 +8,17 @@ import io
 import base64
 import time
 
+from pathlib import Path
+import sys
+_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_root))
+sys.path.insert(0, str(_root / "07_deployment"))
+
 import torch
+import torch.nn as nn
+from torchvision.models import efficientnet_v2_s, resnet18
 from torchvision import transforms as T
+import segmentation_models_pytorch as smp
 from PIL import Image, ImageDraw, ImageOps
 import numpy as np
 
@@ -17,12 +26,79 @@ from config import (
     CLASSIFICATION_THRESHOLD, SEGMENTATION_THRESHOLD,
     DETECTION_CONFIDENCE, DETECTION_IOU,
 )
+from utils.paths import MODELS_DIR
 from utils.prioritization import (
     VictimFactors, compute_risk_score, priority_level, compute_person_size,
 )
 from annotation import draw_detection_label
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+
+@torch.no_grad()
+def load_classifier():
+    path = MODELS_DIR / "classifier_best.pth"
+    if not path.exists():
+        return None
+    try:
+        model = efficientnet_v2_s(weights=None)
+        model.classifier[1] = nn.Linear(model.classifier[1].in_features, 2)
+        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        return model.to(DEVICE).eval()
+    except Exception as e:
+        print(f"Failed to load classifier: {e}")
+        return None
+
+
+@torch.no_grad()
+def load_segmenter():
+    path = MODELS_DIR / "segmenter_best.pth"
+    if not path.exists():
+        return None
+    try:
+        model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights=None, in_channels=3, classes=1)
+        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        return model.to(DEVICE).eval()
+    except Exception as e:
+        print(f"Failed to load segmenter: {e}")
+        return None
+
+
+def load_detector():
+    path = MODELS_DIR / "detector" / "yolo11m_monpara_v2" / "weights" / "best.pt"
+    if not path.exists():
+        return None
+    try:
+        from ultralytics import YOLO
+        return YOLO(str(path))
+    except Exception as e:
+        print(f"Failed to load detector: {e}")
+        return None
+
+
+@torch.no_grad()
+def load_victim_classifier():
+    path = MODELS_DIR / "victim_classifier.pth"
+    if not path.exists():
+        return None
+    try:
+        model = resnet18(weights=None)
+        model.fc = nn.Linear(model.fc.in_features, 2)
+        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        return model.to(DEVICE).eval()
+    except Exception as e:
+        print(f"Failed to load victim classifier: {e}")
+        return None
+
+
+def load_all_models():
+    """Load all four models. Missing/corrupt weights return None for that model."""
+    return {
+        "classifier": load_classifier(),
+        "segmenter": load_segmenter(),
+        "detector": load_detector(),
+        "victim_classifier": load_victim_classifier(),
+    }
 
 classifier_transform = T.Compose([
     T.Resize((224, 224)),
@@ -198,6 +274,7 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
         "victims": n_victims,
         "safe": n_safe,
         "avg_confidence": round(np.mean(confidences), 4) if confidences else 0,
+        "confidences": [round(c, 4) for c in confidences],
         "persons": persons,
         "annotated_image_b64": detection_b64,
         "time_ms": round(times["detection"] * 1000),

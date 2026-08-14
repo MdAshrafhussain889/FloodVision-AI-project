@@ -21,10 +21,13 @@ All high-impact, low-risk fixes from section 5 were implemented and verified on 
 | **Add a test suite** — 44 tests (metrics, prioritization, transforms, pipeline contract with stub models) | **DONE** (`tests/`) — `python -m pytest tests/` green |
 | **Clean dead code** — removed unused `VICTIM_WATER_OVERLAP`, stray `data/processed/index.html` | **DONE** |
 | **Correct the docs** — README segmenter IoU and Sen1Floods11 count; both audit reports updated | **DONE** |
+| **Add `preprocess_monpara.py`** + relative `dataset.yaml` (no machine-specific `path:`) — Monpara is now reproducible on a fresh machine | **DONE** — script copies/validates 351/50/100 train/val/test; detector val reproduces mAP50=0.8386 with the portable yaml |
+| **Migrate `ui.py` to `pipeline.run_pipeline`** — removed the third inline pipeline copy; model loading also centralized in `pipeline.py` (`load_all_models`) | **DONE** — image + video API routes and the Streamlit UI all share one code path |
+| **Harden the API** — Bearer auth (`FLOODVISION_API_TOKEN`), upload size + pixel limits, format allow-list (SVG/vectors rejected), restricted CORS (defaults to localhost), video frame cap | **DONE** — verified: 401 w/o token / 200 w/ token, 413 oversized, 400 bad type; health stays public |
 
 **Cross-domain results with the retrained segmenter (`06_evaluation/cross_domain_eval.py`, 2026-08-15):** classifier mean `p(flood)` on FloodNet test = **0.13** (MEDIC→UAV domain gap; consistent with the "domain gap" limitation); segmenter IoU on FloodNet test = **0.52** (n=47, 401 empty masks skipped); detector avg detections/image on FloodNet = **0.17** (Monpara-trained detector does not generalize to UAV imagery). The segmenter — previously the worst cross-domain offender — is now the only model that transfers well.
 
-**Not yet done (higher risk / larger effort):** add `preprocess_monpara.py` + relative `dataset.yaml` path; security hardening (auth, upload limits, CORS); `ui.py` still has its own copy of the pipeline logic (functionally consistent, but it should migrate to `pipeline.run_pipeline`); decide the victim classifier's fate (no training script exists).
+**Open item (deliberately deferred):** the victim classifier's fate — no training script or metrics exist, and its labels were derived from the (now-fixed) segmenter (circular). Recommended: add a training script + eval, or downgrade to a documented heuristic.
 
 ---
 
@@ -32,7 +35,7 @@ All high-impact, low-risk fixes from section 5 were implemented and verified on 
 
 Two of the four models are legitimate and honestly reproducible (classifier, detector). The third (segmenter) originally had a **fabricated/unreproducible headline metric**: the README's "IoU ~0.45" measured **0.05–0.09** with the committed weights and the repo's own eval code, and the `iou_score` metric was provably broken (returns values > 1.0). The fourth (victim classifier) has no training script and no metrics, and is unverifiable. Because the **rescue risk score depends on `water_overlap`, which came from the broken segmenter**, the prioritization engine was built on sand.
 
-**This has been remediated (2026-08-15):** the metric is fixed, the segmenter was **retrained with corrected masks** (IoU 0.30 Sen1Floods11 test / 0.52 FloodNet test, P=0.47–0.63 vs 0.12 before), the pipeline was de-duplicated into a single `run_pipeline()`, a 44-test suite was added, and the docs were reconciled with reality. The system is now **deployable as a decision-support prototype for research purposes**, with the caveats that (a) the victim classifier is unverifiable (no training script, circular labels), (b) cross-domain performance is weak (classifier `p(flood)`=0.13 on FloodNet, detector 0.17 det/img on FloodNet), and (c) the API is unauthenticated and CORS-open — see section 7.
+**This has been remediated (2026-08-15):** the metric is fixed, the segmenter was **retrained with corrected masks** (IoU 0.30 Sen1Floods11 test / 0.52 FloodNet test, P=0.47–0.63 vs 0.12 before), the pipeline was de-duplicated into a single `run_pipeline()` shared by the API and the Streamlit UI, the API was hardened (auth, upload limits, restricted CORS), a 44-test suite was added, and the docs were reconciled with reality. The system is now **deployable as a decision-support prototype for research purposes**, with the caveats that (a) the victim classifier is unverifiable (no training script, circular labels) and (b) cross-domain performance is weak (classifier `p(flood)`=0.13 on FloodNet, detector 0.17 det/img on FloodNet) — see section 7.
 
 ---
 
@@ -86,17 +89,17 @@ Only the Sen1Floods11 HandLabeled subset (446 chips) was available/used, not the
 `preprocess_aifloodsense.py` only **verifies** (no image/mask generation); its masks are multi-class `{0, 85, 255}` (not binary water), so `DiceBCELoss` would break if ever used. It is not in any training script (good), but the "processed" directory is misleading. (AUDIT_REPORT Bug 2, still open.)
 
 **HIGH-4 — Monpara preprocessing is missing from the repo.**
-`02_data_preprocessing/` has **no `preprocess_monpara.py`** (AUDIT_REPORT.md references one that doesn't exist). `data/processed/monpara/dataset.yaml` hardcodes the absolute path `/home/test1/Flood_Research_Project/...` (machine-specific) — the detector is not trainable on a fresh machine from this repo.
+`02_data_preprocessing/` has **no `preprocess_monpara.py`** (AUDIT_REPORT.md references one that doesn't exist). `data/processed/monpara/dataset.yaml` hardcodes the absolute path `/home/test1/Flood_Research_Project/...` (machine-specific) — the detector is not trainable on a fresh machine from this repo. **RESOLVED** — `preprocess_monpara.py` added (copies/validates 351/50/100 train/val/test, renames `valid`→`val`), `dataset.yaml` rewritten with relative paths and no `path:` field, and the `train_detector.py` fallback writer updated to match; detector val re-verified (mAP50=0.8386).
 
 **HIGH-5 — No test suite at all.**
 Zero tests for the metric math (which is broken — see CRIT-2), prioritization, transforms, or the API contract. The API already contains subtle paths (missing-model fallbacks, victim-classifier `except → 0.5`, video base64 bloat) that a minimal test suite would have caught. **RESOLVED** — `tests/` now has 44 tests covering exactly these.
 
 ### 3.3 MEDIUM / LOW
 
-- **MED-1 — 3 copies of the same ~170-line pipeline.** `api.py` `inference()` and `process_image_frame()` were near-identical; `ui.py` was a third copy. **RESOLVED for `api.py`** — the two API copies are replaced by one shared `run_pipeline()` in `07_deployment/pipeline.py`. `ui.py` still inlines its own copy (functionally consistent, but should migrate to `pipeline.run_pipeline`).
+- **MED-1 — 3 copies of the same ~170-line pipeline.** `api.py` `inference()` and `process_image_frame()` were near-identical; `ui.py` was a third copy. **RESOLVED** — all three now share `run_pipeline()` in `07_deployment/pipeline.py`, and model loading is centralized in the same module (`load_all_models()`); `ui.py` renders from the shared result instead of re-implementing inference.
 - **MED-2 — MEDIC "nonflood" semantics.** Nonflood = {earthquake, hurricane, fire, landslide, not_disaster}. Hurricane imagery frequently contains flood water; those images are labeled "nonflood" (label noise inherent to the dataset definition, but worth stating).
-- **MED-3 — Video endpoint payload.** Per-frame raw + water-overlay + annotated base64 PNGs → multi-MB JSON per frame, unbounded response size.
-- **MED-4 — CORS `allow_origins=["*"]`, no auth, no upload size limits** (`api.py:36-40`). Fine for a local research demo; unsafe if ever exposed.
+- **MED-3 — Video endpoint payload.** Per-frame raw + water-overlay + annotated base64 PNGs → multi-MB JSON per frame, unbounded response size. **MITIGATED** — uploads capped (50 MB, ≤1000 frames, formats allow-listed); streaming the frames instead of base64 blobs remains a future improvement.
+- **MED-4 — CORS `allow_origins=["*"]`, no auth, no upload size limits** (`api.py:36-40`). Fine for a local research demo; unsafe if ever exposed. **RESOLVED** — Bearer auth via `FLOODVISION_API_TOKEN` (enforced when set; warns otherwise), upload size/pixel/frame limits, format allow-list, CORS restricted to localhost by default (`FLOODVISION_CORS_ORIGINS` to override).
 - **MED-5 — Both audit reports are stale.** `07_deployment/audit_report.md` (July 6) and `02_data_preprocessing/AUDIT_REPORT.md` (July 6) describe bugs that the *current* code has fixed: `torch.load(..., weights_only=True)` (now everywhere), detector path `yolo11m_monpara_v2` (ui.py:248), try/except around all three inferences, `device=DEVICE` for YOLO (ui.py:415). Update them or mark resolved, else they mislead future reviewers.
 - **LOW-1 — Dead code/config (RESOLVED):** removed unused `VICTIM_WATER_OVERLAP` (`config.py`) and stray `data/processed/index.html`. `data/raw|processed/waterv2` unused dirs remain (gitignored local data).
 - **LOW-2 — Loose dependency pins** (`requirements.txt`): `>=` with no upper bounds; `torch.load(weights_only=True)` needs torch ≥ 2.0 (satisfied), but no lockfile/uv, so behavior drifts.
@@ -110,7 +113,7 @@ Zero tests for the metric math (which is broken — see CRIT-2), prioritization,
 |---|---|---|---|
 | Classifier | 3 | 4 | Data reproducible (84 GB download); no seed pinning; metrics reproduce but wrong class focus. |
 | Segmenter | 2 | 3 | On-disk data ≠ current scripts; mask-normalization history murky; committed weights = buggy run. Eval reproduces — and exposes the metric is broken. |
-| Detector | 4 | 5 | Monpara is a clean Roboflow export (501 imgs, YOLO labels, val/test present); `preprocess_monpara.py` missing + absolute path in dataset.yaml. mAP50 reproduces exactly. |
+| Detector | 4 | 5 | Monpara is a clean Roboflow export (501 imgs, YOLO labels, val/test present). mAP50 reproduces exactly. `preprocess_monpara.py` added + `dataset.yaml` made machine-independent (2026-08-15). |
 | Victim classifier | 1 | 1 | No training script, no labels protocol, no metrics. Weights load only. |
 
 ---
@@ -123,8 +126,8 @@ Zero tests for the metric math (which is broken — see CRIT-2), prioritization,
 4. **Report flood-class metrics** for the classifier (F1=0.78) instead of majority-class F1. (HIGH, ~30m)
 5. **De-duplicate the pipeline** into one `process_frame()` used by API image, API video, and Streamlit. (MED-1)
 6. **Add a minimal test suite** — unit: `iou_score`, `prioritization`, `transforms`; integration: API non-flood short-circuit, missing-model fallback. (HIGH-5)
-7. **Add `preprocess_monpara.py`** and make `dataset.yaml` path relative. (HIGH-4)
-8. **Harden the API for any non-local exposure** — auth, upload size limits, restrict CORS, stream video instead of base64. (MED-4/MED-3)
+7. **Add `preprocess_monpara.py`** and make `dataset.yaml` path relative. (HIGH-4) — **DONE 2026-08-15**
+8. **Harden the API for any non-local exposure** — auth, upload size limits, restrict CORS, stream video instead of base64. (MED-4/MED-3) — **DONE (auth/limits/CORS); video streaming deferred**
 9. **Clean up** dead config, `waterv2`, `data/processed/index.html`. (LOW-1)
 10. **Decide the victim classifier's fate** — add a training script + eval, or downgrade it to a documented heuristic. (CRIT-3 dependency)
 

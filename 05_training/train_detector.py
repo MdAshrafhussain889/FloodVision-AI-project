@@ -11,8 +11,9 @@ def main():
     data_yaml = PROCESSED_DIR / "monpara" / "dataset.yaml"
     if not data_yaml.exists():
         data_yaml.parent.mkdir(parents=True, exist_ok=True)
-        data_yaml.write_text(f"""path: {PROCESSED_DIR / 'monpara'}
-train: train/images
+        # No `path:` field — ultralytics resolves the dataset root as the
+        # parent of this yaml file, keeping the config machine-independent.
+        data_yaml.write_text("""train: train/images
 val: val/images
 test: test/images
 nc: 1

@@ -4,84 +4,73 @@ _root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_root))
 sys.path.insert(0, str(_root / "07_deployment"))
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-import torch
-import torch.nn as nn
-from torchvision.models import efficientnet_v2_s, resnet18
-import segmentation_models_pytorch as smp
 from PIL import Image, ImageOps
 import time
 import io
 import base64
+import warnings
 
-from utils.paths import MODELS_DIR
-from pipeline import run_pipeline, DEVICE
+from pipeline import (
+    run_pipeline, DEVICE,
+    load_classifier, load_segmenter, load_detector, load_victim_classifier,
+)
+from config import (
+    API_TOKEN, CORS_ORIGINS,
+    MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, MAX_IMAGE_PIXELS, MAX_VIDEO_FRAMES,
+    ALLOWED_IMAGE_FORMATS, ALLOWED_VIDEO_FORMATS,
+)
 
 app = FastAPI(title="FloodVision AI API", version="3.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["POST", "GET"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-@torch.no_grad()
-def load_classifier():
-    path = MODELS_DIR / "classifier_best.pth"
-    if not path.exists():
-        return None
+_auth = HTTPBearer(auto_error=False)
+
+
+async def require_auth(credentials: HTTPAuthorizationCredentials = Depends(_auth)):
+    """Enforce Bearer token auth when FLOODVISION_API_TOKEN is configured."""
+    if not API_TOKEN:
+        return
+    if credentials is None or credentials.credentials != API_TOKEN:
+        raise HTTPException(401, "Invalid or missing API token")
+
+if not API_TOKEN:
+    warnings.warn(
+        "FLOODVISION_API_TOKEN is not set — the API is running WITHOUT authentication. "
+        "Set the env var before exposing it publicly.",
+        stacklevel=2,
+    )
+
+
+def _check_upload(file: UploadFile, allowed: set, max_bytes: int, media_prefix: str):
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if file.filename else ""
+    if not file.content_type or not file.content_type.startswith(media_prefix):
+        raise HTTPException(400, f"File must be {media_prefix.rstrip('/')}")
+    if ext not in allowed:
+        raise HTTPException(400, f"File type '.{ext}' not allowed")
+    contents = file.file.read(max_bytes + 1)
+    if len(contents) > max_bytes:
+        raise HTTPException(413, "File too large")
+    return contents
+
+
+def _load_image(contents: bytes) -> Image.Image:
     try:
-        model = efficientnet_v2_s(weights=None)
-        model.classifier[1] = nn.Linear(model.classifier[1].in_features, 2)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
-        return model.to(DEVICE).eval()
-    except Exception as e:
-        print(f"Failed to load classifier: {e}")
-        return None
-
-
-@torch.no_grad()
-def load_segmenter():
-    path = MODELS_DIR / "segmenter_best.pth"
-    if not path.exists():
-        return None
-    try:
-        model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights=None, in_channels=3, classes=1)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
-        return model.to(DEVICE).eval()
-    except Exception as e:
-        print(f"Failed to load segmenter: {e}")
-        return None
-
-
-def load_detector():
-    path = MODELS_DIR / "detector" / "yolo11m_monpara_v2" / "weights" / "best.pt"
-    if not path.exists():
-        return None
-    try:
-        from ultralytics import YOLO
-        return YOLO(str(path))
-    except Exception as e:
-        print(f"Failed to load detector: {e}")
-        return None
-
-
-@torch.no_grad()
-def load_victim_classifier():
-    path = MODELS_DIR / "victim_classifier.pth"
-    if not path.exists():
-        return None
-    try:
-        model = resnet18(weights=None)
-        model.fc = nn.Linear(model.fc.in_features, 2)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
-        return model.to(DEVICE).eval()
-    except Exception as e:
-        print(f"Failed to load victim classifier: {e}")
-        return None
-
+        image = Image.open(io.BytesIO(contents))
+        image.load()
+    except Exception:
+        raise HTTPException(400, "File is not a valid image")
+    if image.width * image.height > MAX_IMAGE_PIXELS:
+        raise HTTPException(413, "Image dimensions too large")
+    return ImageOps.exif_transpose(image).convert("RGB")
 
 classifier = load_classifier()
 segmenter = load_segmenter()
@@ -108,13 +97,9 @@ def health():
 
 
 @app.post("/api/inference")
-async def inference(file: UploadFile = File(...)):
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(400, "File must be an image")
-
-    contents = await file.read()
-    image = Image.open(io.BytesIO(contents))
-    image = ImageOps.exif_transpose(image).convert("RGB")
+async def inference(file: UploadFile = File(...), _: None = Depends(require_auth)):
+    contents = _check_upload(file, ALLOWED_IMAGE_FORMATS, MAX_IMAGE_BYTES, "image/")
+    image = _load_image(contents)
 
     result = run_pipeline(
         image,
@@ -132,15 +117,14 @@ async def inference(file: UploadFile = File(...)):
 
 
 @app.post("/api/inference/video")
-async def inference_video(file: UploadFile = File(...)):
-    if not file.content_type or not file.content_type.startswith("video/"):
-        raise HTTPException(400, "File must be a video")
+async def inference_video(file: UploadFile = File(...), _: None = Depends(require_auth)):
+    contents = _check_upload(file, ALLOWED_VIDEO_FORMATS, MAX_VIDEO_BYTES, "video/")
 
     import tempfile
     import cv2
 
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
-        tmp.write(await file.read())
+        tmp.write(contents)
         tmp_path = tmp.name
 
     try:
@@ -152,6 +136,8 @@ async def inference_video(file: UploadFile = File(...)):
 
         if total_frames == 0:
             raise HTTPException(400, "Could not read video")
+        if total_frames > MAX_VIDEO_FRAMES:
+            raise HTTPException(413, f"Video exceeds {MAX_VIDEO_FRAMES} frames")
 
         step = max(1, int(fps))  # one frame per second
         frames_out = []

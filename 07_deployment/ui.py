@@ -1,39 +1,27 @@
 from pathlib import Path
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+_root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_root))
+sys.path.insert(0, str(_root / "07_deployment"))
 
 import streamlit as st
 import torch
-import torch.nn as nn
-from torchvision.models import efficientnet_v2_s, resnet18
-from torchvision import transforms as T
-import segmentation_models_pytorch as smp
-from PIL import Image, ImageDraw
+from PIL import Image
 import numpy as np
 import pandas as pd
 import time
 import psutil
 import io
+import base64
 
-from annotation import draw_detection_label
 from utils.paths import MODELS_DIR, PROCESSED_DIR
-from ui_helpers import img_to_base64, bar_chart, histogram_chart, generate_html_report
-from config import (
-    CLASSIFICATION_THRESHOLD,
-    SEGMENTATION_THRESHOLD,
-    DETECTION_CONFIDENCE,
-    DETECTION_IOU,
-)
-from utils.prioritization import (
-    VictimFactors, compute_risk_score, priority_level, priority_color,
-    compute_person_size, build_rescue_row,
-)
+from ui_helpers import bar_chart, histogram_chart, generate_html_report
+from utils.prioritization import VictimFactors, build_rescue_row
+from pipeline import run_pipeline, load_all_models, DEVICE
 
 MODEL_VERSION = "v3.0.0"
 
 st.set_page_config(page_title="FloodVision AI - Victim Detection System", layout="wide", page_icon=None)
-
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 if "inference_count" not in st.session_state:
     st.session_state.inference_count = 0
@@ -230,33 +218,7 @@ with st.sidebar:
 # Load models
 @st.cache_resource(show_spinner="Loading AI models...")
 def load_models():
-    models = {"classifier": None, "segmenter": None, "detector": None, "victim_classifier": None}
-    cls_path = MODELS_DIR / "classifier_best.pth"
-    if cls_path.exists():
-        model = efficientnet_v2_s(weights=None)
-        in_features = model.classifier[1].in_features
-        model.classifier[1] = nn.Linear(in_features, 2)
-        model.load_state_dict(torch.load(cls_path, map_location=DEVICE, weights_only=True))
-        model = model.to(DEVICE).eval()
-        models["classifier"] = model
-    seg_path = MODELS_DIR / "segmenter_best.pth"
-    if seg_path.exists():
-        model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights=None, in_channels=3, classes=1)
-        model.load_state_dict(torch.load(seg_path, map_location=DEVICE, weights_only=True))
-        model = model.to(DEVICE).eval()
-        models["segmenter"] = model
-    det_path = MODELS_DIR / "detector" / "yolo11m_monpara_v2" / "weights" / "best.pt"
-    if det_path.exists():
-        from ultralytics import YOLO
-        models["detector"] = YOLO(str(det_path))
-    vic_path = MODELS_DIR / "victim_classifier.pth"
-    if vic_path.exists():
-        model = resnet18(weights=None)
-        model.fc = nn.Linear(model.fc.in_features, 2)
-        model.load_state_dict(torch.load(vic_path, map_location=DEVICE, weights_only=True))
-        model = model.to(DEVICE).eval()
-        models["victim_classifier"] = model
-    return models
+    return load_all_models()
 
 with st.spinner("Loading AI models..."):
     models = load_models()
@@ -278,58 +240,51 @@ st.markdown("</div>", unsafe_allow_html=True)
 times = {}
 st.session_state.inference_count += 1
 
+# ── RUN SHARED PIPELINE ──────────────────────────────────────────────────
+
+try:
+    result = run_pipeline(
+        image,
+        classifier=models["classifier"],
+        segmenter=models["segmenter"],
+        detector=models["detector"],
+        victim_classifier=models["victim_classifier"],
+    )
+except Exception as e:
+    st.error(f"Pipeline inference failed: {e}")
+    st.stop()
+
+if "error" in result:
+    model_name = result["error"].split()[0].title()
+    st.error(f"{model_name} model not loaded.")
+    st.stop()
+
+classification = result["classification"]
+flood_prob = classification["flood_probability"]
+is_flood = classification["is_flood"]
+times = result["times"]
+
 # ── 1. CLASSIFICATION ─────────────────────────────────────────────────────
 
 st.markdown("<div class='section'>", unsafe_allow_html=True)
 st.markdown("<div class='section-title'>1. Flood Classification</div>", unsafe_allow_html=True)
 render_progress("classify")
 
-is_flood = False
-flood_prob = 0.0
+c1, c2 = st.columns([1, 1])
+with c1:
+    if is_flood:
+        st.markdown(f'<div class="alert-box flood">FLOOD DETECTED — Probability: {flood_prob:.1%}{uncertainty_label(classification["confidence"])}</div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="alert-box nonflood">NON-FLOOD — Probability: {flood_prob:.1%}{uncertainty_label(classification["confidence"])}</div>', unsafe_allow_html=True)
+with c2:
+    fig = bar_chart(["Flood", "Non-Flood"], [flood_prob * 100, (1 - flood_prob) * 100], "Classification Confidence")
+    st.plotly_chart(fig, key="cls_bar")
 
-if models["classifier"] is None:
-    st.error("Classifier model not loaded.")
-    st.markdown("</div>", unsafe_allow_html=True)
-    st.stop()
-else:
-    t0 = time.time()
-    transform = T.Compose([
-        T.Resize((224, 224)),
-        T.ToTensor(),
-        T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
-    input_tensor = transform(image).unsqueeze(0).to(DEVICE)
-    with torch.no_grad():
-        try:
-            output = models["classifier"](input_tensor)
-            probs = torch.softmax(output, dim=1)[0]
-            flood_prob = probs[0].item()
-            non_flood_prob = probs[1].item()
-            entropy = -sum(p * torch.log(p + 1e-8) for p in probs).item()
-            max_prob = max(flood_prob, non_flood_prob)
-        except Exception as e:
-            st.error(f"Classifier inference failed: {e}")
-            flood_prob = 0.0
-            max_prob = 0.0
-            entropy = 0.0
-    times["classification"] = time.time() - t0
-    is_flood = flood_prob >= CLASSIFICATION_THRESHOLD
-
-    c1, c2 = st.columns([1, 1])
-    with c1:
-        if is_flood:
-            st.markdown(f'<div class="alert-box flood">FLOOD DETECTED — Probability: {flood_prob:.1%}{uncertainty_label(max_prob)}</div>', unsafe_allow_html=True)
-        else:
-            st.markdown(f'<div class="alert-box nonflood">NON-FLOOD — Probability: {flood_prob:.1%}{uncertainty_label(max_prob)}</div>', unsafe_allow_html=True)
-    with c2:
-        fig = bar_chart(["Flood", "Non-Flood"], [flood_prob * 100, (1 - flood_prob) * 100], "Classification Confidence")
-        st.plotly_chart(fig, key="cls_bar")
-
-    col_a, col_b, col_c, col_d = st.columns(4)
-    col_a.metric("Flood Probability", f"{flood_prob:.1%}")
-    col_b.metric("Confidence", f"{max_prob:.1%}")
-    col_c.metric("Uncertainty (Entropy)", f"{entropy:.3f}")
-    col_d.metric("Inference Time", f"{times['classification']*1000:.0f} ms")
+col_a, col_b, col_c, col_d = st.columns(4)
+col_a.metric("Flood Probability", f"{flood_prob:.1%}")
+col_b.metric("Confidence", f"{classification['confidence']:.1%}")
+col_c.metric("Uncertainty (Entropy)", f"{classification['entropy']:.3f}")
+col_d.metric("Inference Time", f"{times['classification']:.0f} ms")
 
 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -343,55 +298,24 @@ st.markdown("<div class='section'>", unsafe_allow_html=True)
 st.markdown("<div class='section-title'>2. Water Segmentation</div>", unsafe_allow_html=True)
 render_progress("segment")
 
-mask_np = None
-water_pct = 0.0
+seg = result["segmentation"]
+water_pct = seg["water_coverage_pct"]
+water_pixels = seg["water_pixels"]
+total_pixels = seg["total_pixels"]
+overlay = Image.open(io.BytesIO(base64.b64decode(seg["overlay_image_b64"])))
 
-if models["segmenter"] is None:
-    st.error("Segmenter model not loaded.")
-    st.markdown("</div>", unsafe_allow_html=True)
-    st.stop()
-else:
-    t0 = time.time()
-    seg_transform = T.Compose([
-        T.Resize((384, 384)),
-        T.ToTensor(),
-        T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
-    input_tensor = seg_transform(image).unsqueeze(0).to(DEVICE)
-    with torch.no_grad():
-        try:
-            seg_output = models["segmenter"](input_tensor)
-            mask = (torch.sigmoid(seg_output) > SEGMENTATION_THRESHOLD).float()
-        except Exception as e:
-            st.error(f"Segmenter inference failed: {e}")
-            mask = torch.zeros((1, 1, 384, 384), device=DEVICE)
-    mask_np = mask[0, 0].cpu().numpy()
-    water_pixels = mask_np.sum()
-    total_pixels = mask_np.size
-    water_pct = water_pixels / total_pixels * 100
-    times["segmentation"] = time.time() - t0
+c1, c2 = st.columns(2)
+with c1:
+    st.image(overlay, caption="Water Segmentation Overlay", width='stretch')
+with c2:
+    st.metric("Water Coverage", f"{water_pct:.1f}%")
+    st.progress(float(min(water_pct / 100, 1.0)), text="Water Coverage")
+    col_x, col_y = st.columns(2)
+    col_x.metric("Water Pixels", f"{int(water_pixels):,}")
+    col_y.metric("Total Pixels", f"{int(total_pixels):,}")
 
-    mask_resized = (mask_np * 255).astype(np.uint8)
-    mask_img = Image.fromarray(mask_resized).resize(image.size, Image.NEAREST)
-    overlay = image.copy().convert("RGBA")
-    water_color = Image.new("RGBA", image.size, (37, 99, 235, 140))
-    combined = Image.composite(water_color, overlay, mask_img)
-
-    sigmoid_map = torch.sigmoid(seg_output)[0, 0].cpu().numpy()
-    sig_max = float(sigmoid_map.max())
-
-    c1, c2 = st.columns(2)
-    with c1:
-        st.image(combined, caption="Water Segmentation Overlay", width='stretch')
-    with c2:
-        st.metric("Water Coverage", f"{water_pct:.1f}%")
-        st.progress(float(min(water_pct / 100, 1.0)), text="Water Coverage")
-        col_x, col_y = st.columns(2)
-        col_x.metric("Water Pixels", f"{int(water_pixels):,}")
-        col_y.metric("Total Pixels", f"{int(total_pixels):,}")
-
-    fig = bar_chart(["Water", "Land"], [water_pct, 100 - water_pct], "Water vs Land Coverage")
-    st.plotly_chart(fig, key="water_bar")
+fig = bar_chart(["Water", "Land"], [water_pct, 100 - water_pct], "Water vs Land Coverage")
+st.plotly_chart(fig, key="water_bar")
 
 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -401,134 +325,62 @@ st.markdown("<div class='section'>", unsafe_allow_html=True)
 st.markdown("<div class='section-title'>3. Person Detection</div>", unsafe_allow_html=True)
 render_progress("detect")
 
-victim_img = None
-n_detections = 0
-victims_data = []
+det = result["detection"]
+n_detections = det["total_detections"]
+n_victims = det["victims"]
+n_safe = det["safe"]
+confidences = det["confidences"]
+persons = det["persons"]
+victim_img = Image.open(io.BytesIO(base64.b64decode(det["annotated_image_b64"])))
+render_progress("victims")
 
-if models["detector"] is None:
-    st.error("Detector model not loaded.")
-    st.markdown("</div>", unsafe_allow_html=True)
-    st.stop()
+all_detections_data = []
+for p in persons:
+    factors = VictimFactors(
+        victim_probability=p["victim_probability"],
+        water_overlap=p["water_overlap"],
+        detector_confidence=p["detector_confidence"],
+        flood_probability=flood_prob,
+        person_size=p["person_size"],
+    )
+    all_detections_data.append({
+        "bbox": p["bbox"],
+        "factors": factors,
+        "risk_score": p["risk_score"],
+        "priority": p["priority"],
+        "is_victim": p["is_victim"],
+        "victim_probability": p["victim_probability"],
+        "water_ratio": p["water_overlap"],
+        "detector_confidence": p["detector_confidence"],
+        "person_size": p["person_size"],
+    })
+victims_data = [d for d in all_detections_data if d["is_victim"]]
+
+st.image(victim_img, caption="Detection Results (Red: Victim / Yellow: Person)", width='stretch')
+
+mc1, mc2, mc3, mc4 = st.columns(4)
+mc1.metric("People Detected", n_detections)
+mc2.metric("Stranded Victims", n_victims, delta=n_victims, delta_color="inverse")
+mc3.metric("Safe Persons", n_safe)
+mc4.metric("Avg Confidence", f"{np.mean(confidences):.2f}" if confidences else "N/A")
+
+if confidences:
+    low_conf = sum(1 for c in confidences if c < 0.5)
+    if low_conf > 0:
+        st.warning(f"{low_conf} detection(s) have low confidence (< 0.5). Predictions may be unreliable.")
+
+    col_h1, col_h2 = st.columns(2)
+    with col_h1:
+        fig = histogram_chart(confidences, "Detection Confidence Distribution", nbins=8)
+        st.plotly_chart(fig, key="conf_hist")
+    with col_h2:
+        categories = ["Victims", "Safe"]
+        values = [n_victims, n_safe]
+        colors = ["#dc2626", "#16a34a"]
+        fig = bar_chart(categories, values, "Detection Breakdown", color=colors)
+        st.plotly_chart(fig, key="det_breakdown")
 else:
-    t0 = time.time()
-    try:
-        results = models["detector"](image, conf=DETECTION_CONFIDENCE, iou=DETECTION_IOU, device=DEVICE)
-        detections = results[0].boxes
-    except Exception as e:
-        st.error(f"Detector inference failed: {e}")
-        detections = None
-    times["detection"] = time.time() - t0
-    n_detections = len(detections) if detections is not None else 0
-
-    victim_img = image.copy()
-    draw = ImageDraw.Draw(victim_img)
-    confidences = []
-
-    # Cache the victim classifier transform
-    if "vic_transform" not in st.session_state:
-        st.session_state.vic_transform = T.Compose([
-            T.Resize((224, 224)),
-            T.ToTensor(),
-            T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ])
-    vic_transform = st.session_state.vic_transform
-
-    all_detections_data = []
-
-    if detections is not None and n_detections > 0:
-        img_w, img_h = image.size
-        mask_h, mask_w = (mask_np.shape[0], mask_np.shape[1]) if mask_np is not None else (0, 0)
-
-        for box in detections:
-            x1, y1, x2, y2 = box.xyxy[0].tolist()
-            conf = box.conf[0].item()
-            bbox = [int(x1), int(y1), int(x2), int(y2)]
-            confidences.append(conf)
-
-            water_ratio = 0.0
-            if mask_h > 0 and mask_w > 0:
-                mx1 = max(0, min(int(x1 * mask_w / img_w), mask_w - 1))
-                mx2 = max(0, min(int(x2 * mask_w / img_w), mask_w - 1))
-                my1 = max(0, min(int(y1 * mask_h / img_h), mask_h - 1))
-                my2 = max(0, min(int(y2 * mask_h / img_h), mask_h - 1))
-                bbox_region = mask_np[my1:my2 + 1, mx1:mx2 + 1]
-                water_ratio = float(bbox_region.sum()) / max(bbox_region.size, 1)
-
-            victim_prob = 0.0
-            is_victim = False
-            if models["victim_classifier"] is not None:
-                try:
-                    crop = image.crop((max(0, bbox[0]), max(0, bbox[1]),
-                                       min(img_w, bbox[2]), min(img_h, bbox[3])))
-                    if crop.size[0] > 10 and crop.size[1] > 10:
-                        input_tensor = vic_transform(crop).unsqueeze(0).to(DEVICE)
-                        with torch.no_grad():
-                            vic_output = models["victim_classifier"](input_tensor)
-                            vic_probs = torch.softmax(vic_output, dim=1)
-                            victim_prob = vic_probs[0, 1].item()
-                            is_victim = victim_prob > 0.5
-                except Exception as e:
-                    st.warning("Victim classifier unavailable")
-                    victim_prob = 0.5
-                    is_victim = False
-
-            label = f"{'VICTIM' if is_victim else 'PERSON'} \u00b7 {round(conf * 100)}%"
-            draw_detection_label(draw, bbox, label, is_victim, img_w, img_h)
-
-            person_size = compute_person_size(bbox, img_w, img_h)
-            factors = VictimFactors(
-                victim_probability=victim_prob,
-                water_overlap=water_ratio,
-                detector_confidence=float(conf),
-                flood_probability=flood_prob,
-                person_size=person_size,
-            )
-            risk_score = compute_risk_score(factors)
-            level = priority_level(risk_score)
-
-            all_detections_data.append({
-                "bbox": bbox,
-                "factors": factors,
-                "risk_score": risk_score,
-                "priority": level,
-                "is_victim": is_victim,
-                "victim_probability": victim_prob,
-                "water_ratio": water_ratio,
-                "detector_confidence": float(conf),
-                "person_size": person_size,
-            })
-
-    n_victims = sum(1 for d in all_detections_data if d["is_victim"])
-    n_safe = n_detections - n_victims
-    victims_data = [d for d in all_detections_data if d["is_victim"]]
-    render_progress("victims")
-
-    if victim_img:
-        st.image(victim_img, caption="Detection Results (Red: Victim / Yellow: Person)", width='stretch')
-
-    mc1, mc2, mc3, mc4 = st.columns(4)
-    mc1.metric("People Detected", n_detections)
-    mc2.metric("Stranded Victims", n_victims, delta=n_victims, delta_color="inverse")
-    mc3.metric("Safe Persons", n_safe)
-    mc4.metric("Avg Confidence", f"{np.mean(confidences):.2f}" if confidences else "N/A")
-
-    if confidences:
-        low_conf = sum(1 for c in confidences if c < 0.5)
-        if low_conf > 0:
-            st.warning(f"{low_conf} detection(s) have low confidence (< 0.5). Predictions may be unreliable.")
-
-        col_h1, col_h2 = st.columns(2)
-        with col_h1:
-            fig = histogram_chart(confidences, "Detection Confidence Distribution", nbins=8)
-            st.plotly_chart(fig, key="conf_hist")
-        with col_h2:
-            categories = ["Victims", "Safe"]
-            values = [n_victims, n_safe]
-            colors = ["#dc2626", "#16a34a"]
-            fig = bar_chart(categories, values, "Detection Breakdown", color=colors)
-            st.plotly_chart(fig, key="det_breakdown")
-    else:
-        st.info("No detections in this image.")
+    st.info("No detections in this image.")
 
 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -595,11 +447,11 @@ st.markdown("<div class='section'>", unsafe_allow_html=True)
 st.markdown("<div class='section-title'>5. Summary</div>", unsafe_allow_html=True)
 render_progress("report")
 
-total_time = sum(times.values())
+total_time = result["total_time_ms"]
 perf_cols = st.columns(len(times) + 1)
 for i, (stage, t) in enumerate(times.items()):
-    perf_cols[i].metric(f"{stage.title()}", f"{t*1000:.0f} ms")
-perf_cols[-1].metric("Total", f"{total_time*1000:.0f} ms")
+    perf_cols[i].metric(f"{stage.title()}", f"{t:.0f} ms")
+perf_cols[-1].metric("Total", f"{total_time:.0f} ms")
 
 cpu_now, mem_now, gpu_str = system_stats()
 st.markdown(f'<div class="sys-row"><span class="item">CPU: {cpu_now}%</span><span class="item">Memory: {mem_now}%</span><span class="item">{gpu_str}</span><span class="item">Inferences: {st.session_state.inference_count}</span></div>', unsafe_allow_html=True)

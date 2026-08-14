@@ -125,7 +125,7 @@ def generate_html_report(image, flood_prob, is_flood, water_pct, n_detections, n
     )
 
     perf_rows = "".join(
-        f"<tr><td>{k.title()}</td><td>{v*1000:.0f} ms</td></tr>" for k, v in times.items()
+        f"<tr><td>{k.title()}</td><td>{v:.0f} ms</td></tr>" for k, v in times.items()
     )
 
     html = f"""<!DOCTYPE html>
