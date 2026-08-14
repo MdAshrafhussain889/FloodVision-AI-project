@@ -1,7 +1,9 @@
 import torch
 import torch.nn as nn
 import numpy as np
-from sklearn.metrics import f1_score, roc_auc_score, confusion_matrix
+from sklearn.metrics import (
+    f1_score, roc_auc_score, confusion_matrix, precision_recall_fscore_support,
+)
 
 
 class FocalLoss(nn.Module):
@@ -36,9 +38,16 @@ class DiceBCELoss(nn.Module):
 
 def iou_score(pred, target, threshold=0.5):
     pred = (torch.sigmoid(pred) > threshold).float()
+    target = target.float()
+    if target.max() > 1.5:
+        # Defensive normalization: legacy masks saved as {0, 255} are
+        # indistinguishable from 255x weights until scaled back to {0, 1}.
+        target = (target > 0.5).float()
     intersection = (pred * target).sum()
     union = pred.sum() + target.sum() - intersection
-    return (intersection + 1e-6) / (union + 1e-6)
+    # Clamp to [0, 1]. Without this, targets outside {0, 1} (e.g. {0, 255} masks)
+    # produce impossible IoU values > 1.0 (up to 255x inflation).
+    return torch.clamp((intersection + 1e-6) / (union + 1e-6), max=1.0)
 
 
 def precision_recall_f1(pred, target, threshold=0.5):
@@ -67,29 +76,49 @@ def evaluate_classifier(model, loader, device):
     probs = torch.cat(all_probs).numpy()
     preds = torch.cat(all_preds).numpy()
     labels = torch.cat(all_labels).numpy()
+    cm = confusion_matrix(labels, preds)
+    p, r, f, _ = precision_recall_fscore_support(labels, preds, average=None, zero_division=0)
+    per_class = {
+        int(i): {"precision": float(p[i]), "recall": float(r[i]), "f1": float(f[i])}
+        for i in range(len(p))
+    }
     return {
+        # Backward-compatible: `f1` is the f1 of label 1 (for the flood
+        # classifier, ImageFolder orders classes alphabetically: 0=flood, 1=nonflood).
         "f1": float(f1_score(labels, preds, zero_division=0)),
         "auc": float(roc_auc_score(labels, probs)),
-        "confusion_matrix": confusion_matrix(labels, preds).tolist(),
+        "confusion_matrix": cm.tolist(),
+        "per_class": per_class,
     }
 
 
 def evaluate_segmenter(model, loader, device):
     model.eval()
     ious, precs, recs, f1s = [], [], [], []
+    skipped = 0
     with torch.no_grad():
         for images, masks in loader:
             images = images.to(device)
             masks = masks.to(device).float().unsqueeze(1)
             preds = model(images)
-            ious.append(iou_score(preds, masks).item())
-            p, r, f = precision_recall_f1(preds, masks)
-            precs.append(p)
-            recs.append(r)
-            f1s.append(f)
+            for i in range(masks.shape[0]):
+                if masks[i].sum() <= 0:
+                    # Empty ground-truth masks carry no information; excluding
+                    # them avoids empty-vs-empty pairs reporting IoU = 1.0.
+                    skipped += 1
+                    continue
+                ious.append(iou_score(preds[i : i + 1], masks[i : i + 1]).item())
+                p, r, f = precision_recall_f1(preds[i : i + 1], masks[i : i + 1])
+                precs.append(p)
+                recs.append(r)
+                f1s.append(f)
+    if not ious:
+        return {"mean_iou": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0}
     return {
         "mean_iou": float(np.mean(ious)),
         "precision": float(np.mean(precs)),
         "recall": float(np.mean(recs)),
         "f1": float(np.mean(f1s)),
+        "samples": len(ious),
+        "skipped_empty_masks": skipped,
     }

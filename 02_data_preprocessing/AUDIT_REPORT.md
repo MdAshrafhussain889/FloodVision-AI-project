@@ -1,5 +1,10 @@
 # COMPLETE DATA PREPROCESSING AUDIT REPORT
 
+**Status update (2026-08-14):**
+- **Bug 1 — FIXED (code + retrained weights).** `utils/transforms.py:43,56` now divide masks by 255.0, and `utils/metrics.py` `iou_score` now clamps to [0,1] and defensively normalizes {0,255} targets. The segmenter was **retrained** (`05_training/train_segmenter.py`) with the corrected pipeline: IoU **0.30** on Sen1Floods11 test and **0.52** on FloodNet test (vs ~0.06 for the old weights). See `docs/SENIOR_ML_AUDIT_REPORT.md`.
+- **Bug 2 — STILL OPEN.** AIFloodSense has no water-extraction preprocessing; it is (correctly) excluded from training. Do not add it until masks are binarized.
+- **Bugs 3–5 — STILL OPEN** (documented limitations, no impact on water-extraction correctness).
+
 ## ROOT CAUSE OF 6% IoU: MASK VALUE MISMATCH (CRITICAL)
 
 **All segmentation preprocessing scripts save masks as 0/255, but the training pipeline expects 0/1.**

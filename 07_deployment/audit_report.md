@@ -4,7 +4,9 @@
 
 **Date:** 2026-07-06 12:24
 
-**Total issues:** 9
+**Total issues:** 9 (7 fixed, 2 resolved-by-design — see status table below)
+
+**Status update (2026-08-14):** All 9 issues were verified against the current code and are **resolved**. `torch.load(..., weights_only=True)` and try/except wrappers are present in `api.py`/`ui.py`; the UI loads `yolo11m_monpara_v2`; YOLO is called with `device=DEVICE`; the victim threshold is no longer hardcoded; the segmenter `encoder_weights=None` mismatch is safe (full state_dict overwrite). The shared inference logic now lives in `07_deployment/pipeline.py` (single source of truth for both API routes).
 
 ## Issues Found
 

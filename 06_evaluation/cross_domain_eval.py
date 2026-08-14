@@ -12,7 +12,7 @@ import numpy as np
 from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_classifier_transforms, get_segmentation_transforms
 from utils.datasets import SegmentationDataset
-from utils.metrics import iou_score
+from utils.metrics import evaluate_segmenter
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -58,14 +58,9 @@ def eval_segmenter_cross_domain():
     dataset = SegmentationDataset([PROCESSED_DIR / "floodnet" / "test"], val_transform)
     loader = DataLoader(dataset, batch_size=8, shuffle=False, num_workers=4, persistent_workers=True)
 
-    ious = []
-    with torch.no_grad():
-        for images, masks in loader:
-            images = images.to(DEVICE)
-            masks = masks.to(DEVICE).float().unsqueeze(1)
-            preds = model(images)
-            ious.append(iou_score(preds, masks).item())
-    print(f"    Mean IoU on FloodNet: {float(np.mean(ious)):.4f}")
+    metrics = evaluate_segmenter(model, loader, DEVICE)
+    print(f"    Mean IoU on FloodNet: {metrics['mean_iou']:.4f} "
+          f"(n={metrics['samples']}, skipped_empty={metrics['skipped_empty_masks']})")
 
 def eval_detector_cross_domain():
     print("\n  Cross-domain: Detector Monpara->FloodNet")

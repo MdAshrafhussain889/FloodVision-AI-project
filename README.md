@@ -74,7 +74,7 @@ python 02_data_preprocessing/preprocess_aifloodsense.py
 |---------|---------|-----|
 | MEDIC | 70,714 social-media images | Flood classification |
 | FloodNet | 2,343 UAV images | Water segmentation |
-| Sen1Floods11 | 4,461 satellite images | Water segmentation |
+| Sen1Floods11 | 446 satellite chips (HandLabeled subset) | Water segmentation |
 | Monpara | 501 flood images, 2,072 persons | Person detection |
 | AIFloodSense | 470 images, 4-class water masks | Segmentation (aux) |
 
@@ -95,12 +95,14 @@ python 06_evaluation/cross_domain_eval.py
 
 > Note: the victim classifier (`models/victim_classifier.pth`) has no training script in this repo — its weights are provided as-is for the full pipeline to work. See Known Limitations.
 
+**Cross-domain (models trained on one domain, tested on another, `06_evaluation/cross_domain_eval.py`):** classifier `p(flood)` on FloodNet = 0.13, segmenter IoU on FloodNet = 0.52, detector 0.17 det/img on FloodNet — the segmenter transfers well, the classifier and detector do not (MEDIC/UAV → social/ground-level domain gap).
+
 ## Core Models
 
 | Model | Architecture | Task | Best Metric |
 |-------|-------------|------|-------------|
 | Classifier | EfficientNet-V2-S | Flood classification | F1 ~0.97 / AUC ~0.95 |
-| Segmenter | UNet + EfficientNet-B4 | Water segmentation | IoU ~0.45 |
+| Segmenter | UNet + EfficientNet-B4 | Water segmentation | IoU 0.30 (Sen1) / 0.52 (FloodNet) |
 | Detector | YOLO11m | Person detection | mAP50 0.839 |
 | Victim Classifier | ResNet-18 | Victim identification | — |
 
@@ -126,7 +128,8 @@ runs/                  → YOLO evaluation output (local, not committed)
 
 - **Domain gap:** models perform poorly on domain-shifted imagery (aerial ↔ ground-level)
 - **Victim classifier:** weights provided but no training script; labels were derived from segmenter output (circular dependency)
-- **Mask normalization:** original segmentation training used `{0,255}` masks instead of `{0,1}` — see `docs/CHAPTER_16_Known_Limitations_and_Risks.md`
+- **Mask normalization:** original segmentation training used `{0,255}` masks instead of `{0,1}` — see `docs/CHAPTER_16_Known_Limitations_and_Risks.md`. The preprocessing pipeline (`utils/transforms.py:43`) and the IoU metric (`utils/metrics.py`) are fixed, and the segmenter was **retrained with corrected masks** (IoU 0.30 on Sen1Floods11 test, 0.52 on FloodNet test, vs ~0.06 before).
+- **Classifier F1:** the reported F1 (~0.97) is for the majority (nonflood) class. Flood-class F1 is **~0.78** — see `docs/SENIOR_ML_AUDIT_REPORT.md`.
 - **Research prototype:** no Docker, no CI, limited tests
 
 ---
