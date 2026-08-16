@@ -1,14 +1,19 @@
+from pathlib import Path
 from PIL import ImageFont
 
 _font_cache: dict[int, ImageFont.ImageFont] = {}
+
+# DejaVuSans-Bold ships with most Linux distributions (fonts-dejavu / fontconfig).
+_DEJAVU_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
 def label_font(size: int) -> ImageFont.ImageFont:
     if size not in _font_cache:
         try:
-            _font_cache[size] = ImageFont.truetype(
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", size
-            )
+            if Path(_DEJAVU_BOLD).exists():
+                _font_cache[size] = ImageFont.truetype(_DEJAVU_BOLD, size)
+            else:
+                _font_cache[size] = ImageFont.load_default()
         except Exception:
             _font_cache[size] = ImageFont.load_default()
     return _font_cache[size]

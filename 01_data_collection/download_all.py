@@ -34,18 +34,6 @@ DATASET_URLS = {
         "size_gb": 3.0,
         "note": "Dropbox download — may need multiple attempts"
     },
-    "aifloodsense": {
-        "url": "https://drive.google.com/file/d/1dYl8aeSi_HbRFDbELEM8FWyg6zOdqLRp",
-        "dir": "aifloodsense",
-        "size_gb": 0.055,
-        "note": "Google Drive — use gdown"
-    },
-    "deepflood": {
-        "url": "https://figshare.com/ndownloader/articles/28328339/versions/1",
-        "dir": "deepflood",
-        "size_gb": 4.5,
-        "note": "Figshare — direct wget download"
-    },
 }
 
 def download_with_wget(name, url, dest_dir, expected_mb, timeout=600):
@@ -91,8 +79,6 @@ def main():
         elif name == "worldfloods":
             print("  Use huggingface-cli download --repo-type dataset isp-uv-es/WorldFloodsv2")
             print("  Or download masks-only (~1.6 GB) from https://zenodo.org/records/8153514")
-        elif name == "aifloodsense":
-            subprocess.run(["gdown", info["url"].split("/file/d/")[1].split("/")[0], "-O", str(dest / "aifloodsense.zip"), "--fuzzy"], timeout=120)
         elif name == "floodnet":
             download_with_wget(name, info["url"], dest, expected_mb, timeout=1800)
         else:

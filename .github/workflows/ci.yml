@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: "pip"
+
+      - name: Install CPU dependencies
+        run: |
+          pip install --upgrade pip
+          # Torch CPU wheels (no CUDA) for the CI runner.
+          pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          sed '/^torch==/d;/^torchvision==/d' requirements.txt > req-ci.txt
+          pip install -r req-ci.txt
+
+      - name: Run tests
+        env:
+          CI: "1"
+        run: python -m pytest tests/ -q
