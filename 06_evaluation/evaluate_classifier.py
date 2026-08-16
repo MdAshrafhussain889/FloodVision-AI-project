@@ -38,7 +38,7 @@ def main():
         loader = DataLoader(dataset, batch_size=32, shuffle=False, num_workers=4, persistent_workers=True)
         metrics = evaluate_classifier(model, loader, DEVICE)
         print(f"\n  {split}:")
-        print(f"    F1 (nonflood/majority class): {metrics['f1']:.4f}")
+        print(f"    Macro-F1: {metrics['macro_f1']:.4f}   (majority-class F1: {metrics['f1']:.4f})")
         print(f"    AUC: {metrics['auc']:.4f}")
         for cls_name, cls_idx in sorted(dataset.class_to_idx.items(), key=lambda kv: kv[1]):
             m = metrics["per_class"][cls_idx]

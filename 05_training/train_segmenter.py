@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -12,6 +13,7 @@ from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_segmentation_transforms
 from utils.datasets import SegmentationDataset
 from utils.metrics import DiceBCELoss, evaluate_segmenter
+from utils.seeding import set_seed
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BATCH_SIZE = 8
@@ -32,6 +34,11 @@ def filter_nonempty_masks(dataset):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Train water segmenter")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    args = parser.parse_args()
+    set_seed(args.seed)
+
     print("Training segmenter...")
 
     train_transform, val_transform = get_segmentation_transforms()
@@ -45,8 +52,11 @@ def main():
     train_dataset = filter_nonempty_masks(train_dataset)
     print(f"  After removing empty masks: {len(train_dataset)}")
 
+    # Validation split: sen1floods11/val, held out from training. The test
+    # splits (floodnet/test) are ONLY scored at the end via evaluate_segmenter,
+    # never used for early stopping.
     val_dataset = SegmentationDataset([
-        PROCESSED_DIR / "sen1floods11" / "test",
+        PROCESSED_DIR / "sen1floods11" / "val",
     ], val_transform)
     print(f"  Val samples: {len(val_dataset)}")
 
@@ -54,7 +64,8 @@ def main():
         print("  No training data found. Run preprocessing first.")
         return
 
-    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, persistent_workers=True)
+    g = torch.Generator().manual_seed(args.seed)
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, persistent_workers=True, generator=g)
     val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, persistent_workers=True) if len(val_dataset) > 0 else None
 
     model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights="imagenet", in_channels=3, classes=1)

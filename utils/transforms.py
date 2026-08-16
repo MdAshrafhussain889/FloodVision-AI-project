@@ -40,7 +40,9 @@ class SegTrainTransform:
         image = T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.1, hue=0.05)(image)
         image = TF.to_tensor(image)
         image = TF.normalize(image, mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-        mask = torch.tensor(np.array(mask, dtype=np.float32) / 255.0, dtype=torch.float32)
+        mask_arr = np.array(mask, dtype=np.float32)
+        mask_arr = (mask_arr > 127.5).astype(np.float32)
+        mask = torch.tensor(mask_arr, dtype=torch.float32)
         return image, mask
 
 
@@ -53,7 +55,9 @@ class SegValTransform:
         mask = TF.resize(mask, (self.img_size, self.img_size), interpolation=T.InterpolationMode.NEAREST)
         image = TF.to_tensor(image)
         image = TF.normalize(image, mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-        mask = torch.tensor(np.array(mask, dtype=np.float32) / 255.0, dtype=torch.float32)
+        mask_arr = np.array(mask, dtype=np.float32)
+        mask_arr = (mask_arr > 127.5).astype(np.float32)
+        mask = torch.tensor(mask_arr, dtype=torch.float32)
         return image, mask
 
 

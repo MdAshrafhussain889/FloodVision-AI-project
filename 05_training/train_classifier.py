@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -11,6 +12,7 @@ from torchvision.models import efficientnet_v2_s, EfficientNet_V2_S_Weights
 from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_classifier_transforms, get_class_weight
 from utils.metrics import FocalLoss, evaluate_classifier
+from utils.seeding import set_seed
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BATCH_SIZE = 32
@@ -19,6 +21,11 @@ EPOCHS = 50
 PATIENCE = 10
 
 def main():
+    parser = argparse.ArgumentParser(description="Train flood classifier")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    args = parser.parse_args()
+    set_seed(args.seed)
+
     print("Training classifier...")
     data_dir = PROCESSED_DIR / "medic"
 
@@ -26,7 +33,8 @@ def main():
     train_dataset = ImageFolder(str(data_dir / "train"), transform=train_transform)
     val_dataset = ImageFolder(str(data_dir / "val"), transform=val_transform)
 
-    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, persistent_workers=True)
+    g = torch.Generator().manual_seed(args.seed)
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, persistent_workers=True, generator=g)
     val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, persistent_workers=True)
 
     model = efficientnet_v2_s(weights=EfficientNet_V2_S_Weights.IMAGENET1K_V1)

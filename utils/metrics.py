@@ -45,9 +45,7 @@ def iou_score(pred, target, threshold=0.5):
         target = (target > 0.5).float()
     intersection = (pred * target).sum()
     union = pred.sum() + target.sum() - intersection
-    # Clamp to [0, 1]. Without this, targets outside {0, 1} (e.g. {0, 255} masks)
-    # produce impossible IoU values > 1.0 (up to 255x inflation).
-    return torch.clamp((intersection + 1e-6) / (union + 1e-6), max=1.0)
+    return (intersection + 1e-6) / (union + 1e-6)
 
 
 def precision_recall_f1(pred, target, threshold=0.5):
@@ -82,10 +80,14 @@ def evaluate_classifier(model, loader, device):
         int(i): {"precision": float(p[i]), "recall": float(r[i]), "f1": float(f[i])}
         for i in range(len(p))
     }
+    macro_f1 = float(f1_score(labels, preds, average="macro", zero_division=0))
+    # `binary_f1` is the F1 of class 1 only; it overstates performance when the
+    # dataset is imbalanced (e.g. MEDIC is ~93% nonflood). Prefer macro_f1 and
+    # the per_class table for reporting.
+    binary_f1 = float(f1_score(labels, preds, zero_division=0))
     return {
-        # Backward-compatible: `f1` is the f1 of label 1 (for the flood
-        # classifier, ImageFolder orders classes alphabetically: 0=flood, 1=nonflood).
-        "f1": float(f1_score(labels, preds, zero_division=0)),
+        "f1": binary_f1,
+        "macro_f1": macro_f1,
         "auc": float(roc_auc_score(labels, probs)),
         "confusion_matrix": cm.tolist(),
         "per_class": per_class,

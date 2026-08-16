@@ -1,11 +1,18 @@
+import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ultralytics import YOLO
 from utils.paths import PROCESSED_DIR, MODELS_DIR
+from utils.seeding import set_seed
 
 def main():
+    parser = argparse.ArgumentParser(description="Train person detector")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    args = parser.parse_args()
+    set_seed(args.seed)
+
     print("Training detector...")
 
     data_yaml = PROCESSED_DIR / "monpara" / "dataset.yaml"
@@ -44,6 +51,7 @@ names: ['person']
         exist_ok=True,
         pretrained=True,
         patience=30,
+        seed=args.seed,
         save=True,
         verbose=True,
     )

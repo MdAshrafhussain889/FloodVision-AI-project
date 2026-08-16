@@ -86,9 +86,19 @@ class TestEvaluateClassifier:
         model = _DummyModel(torch.tensor([[0.9, 0.1], [0.1, 0.9]]))
         out = evaluate_classifier(model, self._loader([1, 0, 1, 0]), "cpu")
         assert out["f1"] == 1.0
+        assert out["macro_f1"] == 1.0
         assert out["auc"] == 1.0
         assert out["per_class"][0]["f1"] == 1.0
         assert out["per_class"][1]["f1"] == 1.0
+
+    def test_macro_f1_suppresses_imbalance(self):
+        # 3 nonflood (label 1), 1 flood (label 0); model always predicts 1.
+        # Binary (class-1) F1 = 0.8571 (P=0.75, R=1.0); macro-F1 averages in
+        # the missed flood class -> 0.4286.
+        model = _DummyModel(torch.tensor([[0.1, 0.9], [0.1, 0.9]]))
+        out = evaluate_classifier(model, self._loader([0, 1, 1, 1]), "cpu")
+        assert out["f1"] == pytest.approx(6 / 7)  # majority class only
+        assert out["macro_f1"] == pytest.approx(3 / 7)  # floods fully missed
 
 
 class _FakeModel(torch.nn.Module):

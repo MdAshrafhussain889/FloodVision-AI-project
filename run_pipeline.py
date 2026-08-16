@@ -55,6 +55,7 @@ def main():
         run("python3 06_evaluation/evaluate_segmenter.py", "Evaluate segmenter")
         run("python3 06_evaluation/evaluate_detector.py", "Evaluate detector")
         run("python3 06_evaluation/cross_domain_eval.py", "Cross-domain evaluation")
+        run("python3 06_evaluation/evaluate_end_to_end.py", "End-to-end evaluation")
 
     if args.stage in ("all", "deploy"):
         run("uvicorn 07_deployment.api:app --host 0.0.0.0 --port 5678", "Launch FastAPI server")
