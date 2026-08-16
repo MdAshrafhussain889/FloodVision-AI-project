@@ -11,6 +11,7 @@ from torchvision.models import efficientnet_v2_s
 from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_classifier_transforms
 from utils.metrics import evaluate_classifier
+from utils.results import save_result
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -33,6 +34,7 @@ def main():
     model = load_model(model_path)
     _, val_transform = get_classifier_transforms()
 
+    report = {"model": str(model_path), "splits": {}}
     for split in ["test", "val"]:
         dataset = ImageFolder(str(PROCESSED_DIR / "medic" / split), transform=val_transform)
         loader = DataLoader(dataset, batch_size=32, shuffle=False, num_workers=4, persistent_workers=True)
@@ -44,6 +46,16 @@ def main():
             m = metrics["per_class"][cls_idx]
             print(f"    {cls_name} ({cls_idx}): P={m['precision']:.4f} R={m['recall']:.4f} F1={m['f1']:.4f}")
         print(f"    Confusion matrix: {metrics['confusion_matrix']}")
+        report["splits"][split] = {
+            "macro_f1": metrics["macro_f1"],
+            "majority_f1": metrics["f1"],
+            "auc": metrics["auc"],
+            "per_class": metrics["per_class"],
+            "confusion_matrix": metrics["confusion_matrix"],
+        }
+
+    saved = save_result("classifier", report)
+    print(f"\n  Report: {saved}")
 
 if __name__ == "__main__":
     main()

@@ -10,6 +10,7 @@ from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_segmentation_transforms
 from utils.datasets import SegmentationDataset
 from utils.metrics import evaluate_segmenter
+from utils.results import save_result
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -30,6 +31,7 @@ def main():
     model = load_model(model_path)
     _, val_transform = get_segmentation_transforms()
 
+    report = {"model": str(model_path), "splits": {}}
     for split in ["test", "val"]:
         dataset = SegmentationDataset([PROCESSED_DIR / "floodnet" / split], val_transform)
         if len(dataset) == 0:
@@ -41,6 +43,10 @@ def main():
         print(f"    Precision: {metrics['precision']:.4f}")
         print(f"    Recall: {metrics['recall']:.4f}")
         print(f"    F1: {metrics['f1']:.4f}")
+        report["splits"][split] = {k: metrics[k] for k in ("mean_iou", "precision", "recall", "f1", "samples")}
+
+    saved = save_result("segmenter", report)
+    print(f"\n  Report: {saved}")
 
 if __name__ == "__main__":
     main()
