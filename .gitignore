@@ -5,8 +5,10 @@ data/processed/
 
 # ── Models ──────────────────────────────────────────────────────────────────
 # Trained weights in models/ ARE committed so the project runs out of the box.
-# Only the base YOLO checkpoint at the repo root is excluded.
+# Only the base YOLO checkpoints at the repo root are excluded.
 /yolo11m.pt
+/yolo11n.pt
+/yolo26n.pt
 
 # ── Generated artifacts ─────────────────────────────────────────────────────
 experiments/
