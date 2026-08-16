@@ -76,8 +76,9 @@ def evaluate_classifier(model, loader, device):
     labels = torch.cat(all_labels).numpy()
     cm = confusion_matrix(labels, preds)
     p, r, f, _ = precision_recall_fscore_support(labels, preds, average=None, zero_division=0)
+    n_per_class = np.bincount(labels, minlength=len(p)).tolist()
     per_class = {
-        int(i): {"precision": float(p[i]), "recall": float(r[i]), "f1": float(f[i])}
+        int(i): {"precision": float(p[i]), "recall": float(r[i]), "f1": float(f[i]), "n": n_per_class[i]}
         for i in range(len(p))
     }
     macro_f1 = float(f1_score(labels, preds, average="macro", zero_division=0))
