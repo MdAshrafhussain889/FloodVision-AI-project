@@ -11,6 +11,12 @@ SEGMENTATION_THRESHOLD = 0.50
 DETECTION_CONFIDENCE = 0.50
 DETECTION_IOU = 0.50
 
+# ── Threshold decisions ─────────────────────────────────────────────────────
+# SEGMENTATION_THRESHOLD: sigmoid output is binarized at 0.50. This is the
+# calibration-neutral default; a flood map sensitivity/PPV trade-off analysis
+# (precision-recall curve on the floodnet test split) is planned in Phase 4 to
+# confirm or revisit the value before publication.
+
 # ── API security ──────────────────────────────────────────────────────────
 # API requires `Authorization: Bearer <token>` when FLOODVISION_API_TOKEN is
 # set. When unset the API runs in open dev mode and logs a warning.
