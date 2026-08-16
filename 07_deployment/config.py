@@ -7,7 +7,7 @@ they can be tuned per deployment without code changes.
 import os
 
 CLASSIFICATION_THRESHOLD = 0.50
-SEGMENTATION_THRESHOLD = 0.10
+SEGMENTATION_THRESHOLD = 0.50
 DETECTION_CONFIDENCE = 0.50
 DETECTION_IOU = 0.50
 

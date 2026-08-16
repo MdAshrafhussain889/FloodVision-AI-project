@@ -31,10 +31,20 @@ def find_img_mask_pairs():
                 pairs.append((img_path, lab_path, split))
     return pairs
 
+FLOODNET_WATER_CLASSES = (5, 8)  # 5 = water, 8 = pool (see FLOODNET_CLASSES)
+
+
 def extract_water_mask(lab_path: Path):
+    """Extract the water mask from a FloodNet supervised label.
+
+    The supervised labels encode a 10-class scheme (values 0-9). Water is class
+    5 and pool is class 8; class 1 is building-flooded, NOT water. Earlier
+    versions of this script compared against ``label_img == 1``, which silently
+    produced empty (or building) masks and poisoned segmenter training.
+    """
     try:
         label_img = np.array(Image.open(lab_path))
-        water_mask = (label_img == 1).astype(np.uint8)
+        water_mask = np.isin(label_img, FLOODNET_WATER_CLASSES).astype(np.uint8)
         return water_mask
     except Exception as e:
         print(f"    SKIP {lab_path.name}: {e}")

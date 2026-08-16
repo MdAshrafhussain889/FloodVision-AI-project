@@ -14,6 +14,7 @@ _root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_root))
 sys.path.insert(0, str(_root / "07_deployment"))
 
+import cv2
 import torch
 import torch.nn as nn
 from torchvision.models import efficientnet_v2_s, resnet18
@@ -163,16 +164,28 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
     t0 = time.time()
     input_tensor = seg_transform(pil_image).unsqueeze(0).to(DEVICE)
     seg_output = segmenter(input_tensor)
-    mask = (torch.sigmoid(seg_output) > SEGMENTATION_THRESHOLD).float()
-    mask_np = mask[0, 0].detach().cpu().numpy()
-    water_pixels = mask_np.sum()
-    total_pixels = mask_np.size
-    water_pct = water_pixels / total_pixels * 100
     sigmoid_map = torch.sigmoid(seg_output)[0, 0].detach().cpu().numpy()
     times["segmentation"] = time.time() - t0
 
-    mask_resized = (mask_np * 255).astype(np.uint8)
-    mask_pil = Image.fromarray(mask_resized).resize(pil_image.size, Image.NEAREST)
+    # Upscale the soft sigmoid to full resolution (bilinear), THEN threshold.
+    # Old path: threshold at 384x384 then NEAREST-upscale the binary mask ->
+    # blocky, misaligned highlight. New path: crisp, water-aligned edges.
+    sigmoid_full = cv2.resize(sigmoid_map, (img_w, img_h), interpolation=cv2.INTER_LINEAR)
+    mask_np = (sigmoid_full > SEGMENTATION_THRESHOLD).astype(np.uint8)
+
+    # Remove speckles: drop connected components below a minimum area so the
+    # highlight is not cluttered by stray false-positive blobs.
+    n_comp, labels, stats, _ = cv2.connectedComponentsWithStats(mask_np, connectivity=8)
+    min_area = max(64, int(mask_np.size * 0.0001))
+    for i in range(1, n_comp):
+        if stats[i, cv2.CC_STAT_AREA] < min_area:
+            mask_np[labels == i] = 0
+
+    water_pixels = int(mask_np.sum())
+    total_pixels = mask_np.size
+    water_pct = water_pixels / total_pixels * 100
+
+    mask_pil = Image.fromarray((mask_np * 255).astype(np.uint8))
     combined = pil_image.copy().convert("RGBA")
     water_tint = Image.new("RGBA", combined.size, (37, 99, 235, 140))
     combined.paste(water_tint, (0, 0), mask_pil.convert("L"))
@@ -185,7 +198,7 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
         "water_coverage_pct": round(float(water_pct), 2),
         "water_pixels": int(water_pixels),
         "total_pixels": int(total_pixels),
-        "max_sigmoid": round(float(sigmoid_map.max()), 4),
+        "max_sigmoid": round(float(sigmoid_full.max()), 4),
         "overlay_image_b64": overlay_b64,
         "time_ms": round(times["segmentation"] * 1000),
     }

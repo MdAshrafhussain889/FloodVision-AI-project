@@ -20,7 +20,3 @@ __pycache__/
 *.log
 .DS_Store
 .env
-
-# ── Frontend ────────────────────────────────────────────────────────────────
-node_modules/
-07_deployment/floodvision-ui/dist/

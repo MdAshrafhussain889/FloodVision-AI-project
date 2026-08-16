@@ -10,7 +10,7 @@ Stages:
   preprocess: preprocess all downloaded datasets
   train     : train all models
   evaluate  : evaluate all models
-  deploy    : launch streamlit UI
+  deploy    : launch FastAPI server
 """
 import subprocess, sys, argparse
 from pathlib import Path
@@ -38,16 +38,12 @@ def main():
 
     if args.stage in ("all", "download") or args.download:
         run("python3 01_data_collection/download_all.py", "Download datasets")
-        run("gdown 1dYl8aeSi_HbRFDbELEM8FWyg6zOdqLRp -O data/raw/aifloodsense/aifloodsense.zip --fuzzy",
-            "Download AIFloodSense (55 MB)")
 
     if args.stage in ("all", "preprocess"):
         run("python3 02_data_preprocessing/preprocess_medic.py", "Preprocess MEDIC")
         run("python3 02_data_preprocessing/preprocess_floodnet.py", "Preprocess FloodNet")
-        run("python3 02_data_preprocessing/preprocess_worldfloods.py", "Preprocess WorldFloods")
+        run("python3 02_data_preprocessing/preprocess_monpara.py", "Preprocess Monpara")
         run("python3 02_data_preprocessing/preprocess_sen1floods11.py", "Preprocess Sen1Floods11")
-        run("python3 02_data_preprocessing/preprocess_aifloodsense.py", "Preprocess AIFloodSense")
-        run("python3 02_data_preprocessing/build_unified_dataset.py", "Build unified dataset")
 
     if args.stage in ("all", "train"):
         run("python3 05_training/train_classifier.py", "Train classifier (EfficientNetV2-S)")
@@ -61,8 +57,7 @@ def main():
         run("python3 06_evaluation/cross_domain_eval.py", "Cross-domain evaluation")
 
     if args.stage in ("all", "deploy"):
-        print("\n  Launching Streamlit UI...")
-        subprocess.run(["streamlit", "run", "07_deployment/ui.py"], cwd=str(ROOT))
+        run("uvicorn 07_deployment.api:app --host 0.0.0.0 --port 5678", "Launch FastAPI server")
 
     print("\nDone.")
 
