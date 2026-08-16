@@ -21,6 +21,11 @@ LR = 1e-4
 EPOCHS = 80
 PATIENCE = 15
 
+ARCHITECTURES = {
+    "unet-efb4": lambda: smp.Unet(encoder_name="efficientnet-b4", encoder_weights="imagenet", in_channels=3, classes=1),
+    "deeplab-r50": lambda: smp.DeepLabV3Plus(encoder_name="resnet50", encoder_weights="imagenet", in_channels=3, classes=1),
+}
+
 
 def filter_nonempty_masks(dataset):
     """Keep only samples where the mask has at least one water pixel (>0)."""
@@ -36,10 +41,13 @@ def filter_nonempty_masks(dataset):
 def main():
     parser = argparse.ArgumentParser(description="Train water segmenter")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument("--arch", type=str, default="unet-efb4", choices=sorted(ARCHITECTURES),
+                        help="Architecture (unet-efb4=baseline, deeplab-r50=baseline variant)")
+    parser.add_argument("--tag", type=str, default="", help="Optional output tag for baseline runs")
     args = parser.parse_args()
     set_seed(args.seed)
 
-    print("Training segmenter...")
+    print(f"Training segmenter ({args.arch})...")
 
     train_transform, val_transform = get_segmentation_transforms()
 
@@ -68,7 +76,7 @@ def main():
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, persistent_workers=True, generator=g)
     val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=4, persistent_workers=True) if len(val_dataset) > 0 else None
 
-    model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights="imagenet", in_channels=3, classes=1)
+    model = ARCHITECTURES[args.arch]()
     model = model.to(DEVICE)
 
     criterion = DiceBCELoss(dice_weight=0.5, bce_weight=0.5)
@@ -96,8 +104,12 @@ def main():
             if metrics["mean_iou"] > best_iou:
                 best_iou = metrics["mean_iou"]
                 patience_counter = 0
-                torch.save(model.state_dict(), MODELS_DIR / "segmenter_best.pth")
-                print("    -> saved")
+                if args.tag or args.arch != "unet-efb4":
+                    out_name = f"segmenter_{args.arch}_{args.tag or 'baseline'}_best.pth"
+                else:
+                    out_name = "segmenter_best.pth"
+                torch.save(model.state_dict(), MODELS_DIR / out_name)
+                print(f"    -> saved {out_name}")
             else:
                 patience_counter += 1
                 if patience_counter >= PATIENCE:
