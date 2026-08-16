@@ -13,8 +13,11 @@ from utils.paths import PROCESSED_DIR, MODELS_DIR
 from utils.transforms import get_classifier_transforms, get_segmentation_transforms
 from utils.datasets import SegmentationDataset
 from utils.metrics import evaluate_segmenter
+from utils.results import save_result
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+report = {"mean_flood_prob": None, "segmenter_iou": None, "detector_avg_per_image": None}
 
 def eval_classifier_cross_domain():
     print("\n  Cross-domain: Classifier MEDIC->FloodNet")
@@ -40,7 +43,9 @@ def eval_classifier_cross_domain():
             probs = torch.softmax(outputs, dim=1)
             all_probs.append(probs[:, 0].cpu())
     probs = torch.cat(all_probs).numpy()
-    print(f"    Mean p(flood) on FloodNet: {probs.mean():.4f}")
+    mean_prob = float(probs.mean())
+    report["mean_flood_prob"] = round(mean_prob, 4)
+    print(f"    Mean p(flood) on FloodNet: {mean_prob:.4f}")
 
 def eval_segmenter_cross_domain():
     print("\n  Cross-domain: Segmenter WorldFloods->FloodNet")
@@ -59,6 +64,7 @@ def eval_segmenter_cross_domain():
     loader = DataLoader(dataset, batch_size=8, shuffle=False, num_workers=4, persistent_workers=True)
 
     metrics = evaluate_segmenter(model, loader, DEVICE)
+    report["segmenter_iou"] = round(metrics["mean_iou"], 4)
     print(f"    Mean IoU on FloodNet: {metrics['mean_iou']:.4f} "
           f"(n={metrics['samples']}, skipped_empty={metrics['skipped_empty_masks']})")
 
@@ -80,6 +86,7 @@ def eval_detector_cross_domain():
     results = model(str(fn_dir / "test" / "images"))
     det_counts = [len(r.boxes) for r in results]
     avg = float(np.mean(det_counts)) if det_counts else 0
+    report["detector_avg_per_image"] = round(avg, 4)
     print(f"    Avg detections/image on FloodNet: {avg:.2f}")
 
 def main():
@@ -87,6 +94,8 @@ def main():
     eval_classifier_cross_domain()
     eval_segmenter_cross_domain()
     eval_detector_cross_domain()
+    saved = save_result("cross_domain", report)
+    print(f"\n  Report: {saved}")
 
 if __name__ == "__main__":
     main()
