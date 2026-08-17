@@ -23,3 +23,7 @@ __pycache__/
 .DS_Store
 .env
 .pytest_cache/
+
+# ── Frontend ────────────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/

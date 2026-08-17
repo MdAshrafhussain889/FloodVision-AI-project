@@ -248,7 +248,7 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
                 except Exception as e:
                     print(f"Victim classifier failed: {e}")
                     victim_prob = 0.5
-                    is_victim = False
+                    is_victim = False  # conservative: don't flag as victim on error
 
             label = f"{'VICTIM' if is_victim else 'PERSON'} \u00b7 {round(conf * 100)}%"
             draw_detection_label(draw, bbox, label, is_victim, img_w, img_h)

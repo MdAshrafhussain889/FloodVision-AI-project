@@ -108,8 +108,8 @@ class TestFullPipeline:
         # box fully covered by water mask
         assert p["water_overlap"] == 1.0
         assert p["is_victim"] is True
-        # 0.3*0.99 + 0.25*1 + 0.2*0.9 + 0.15*0.99 + 0.1*0.16 = 0.892 -> 89.2
-        assert p["risk_score"] == pytest.approx(89.2)
+        # 0.35*0.99 + 0.30*1.0 + 0.25*0.16 + 0.10*0.9 + 0.10(bonus) = 0.8765 -> 87.7
+        assert p["risk_score"] == pytest.approx(87.7)
         assert p["priority"] == "CRITICAL"
 
     def test_ranked_sorted_desc(self, img):

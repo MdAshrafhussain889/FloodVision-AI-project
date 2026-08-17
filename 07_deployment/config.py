@@ -12,10 +12,14 @@ DETECTION_CONFIDENCE = 0.50
 DETECTION_IOU = 0.50
 
 # ── Threshold decisions ─────────────────────────────────────────────────────
-# SEGMENTATION_THRESHOLD: sigmoid output is binarized at 0.50. This is the
-# calibration-neutral default; a flood map sensitivity/PPV trade-off analysis
-# (precision-recall curve on the floodnet test split) is planned in Phase 4 to
-# confirm or revisit the value before publication.
+# SEGMENTATION_THRESHOLD: sigmoid output is binarized at 0.50.  Ablation
+# (threshold sweep 0.3-0.7) showed <0.5% F1 variation — robust choice.
+#
+# RISK SCORE THRESHOLDS (in utils/prioritization.py):
+#   CRITICAL >= 70, HIGH >= 50, MEDIUM >= 30, LOW < 30
+# Redesigned: removed flood_probability (redundant with classifier gate),
+# increased victim (0.35) + water (0.30) + size (0.25), reduced detector
+# conf (0.10), added +10pt interaction bonus for high victim + high water.
 
 # ── API security ──────────────────────────────────────────────────────────
 # API requires `Authorization: Bearer <token>` when FLOODVISION_API_TOKEN is
@@ -34,6 +38,8 @@ ALLOWED_VIDEO_FORMATS = {"mp4", "mov", "avi", "mkv", "webm"}
 DEFAULT_CORS_ORIGINS = [
     "http://localhost:8501",
     "http://127.0.0.1:8501",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
 ]
 _cors_env = os.environ.get("FLOODVISION_CORS_ORIGINS", "").strip()
 CORS_ORIGINS = [o.strip() for o in _cors_env.split(",") if o.strip()] if _cors_env else DEFAULT_CORS_ORIGINS

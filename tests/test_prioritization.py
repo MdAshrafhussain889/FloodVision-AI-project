@@ -28,19 +28,32 @@ class TestComputeRiskScore:
         assert compute_risk_score(make(1, 1, 1, 1, 1)) == 100.0
 
     def test_weighted_sum(self):
-        # 0.30*0.6 + 0.25*0.4 + 0.20*0.8 + 0.15*0.2 + 0.10*0.9 = 0.56 -> 56.0
+        # 0.35*0.6 + 0.30*0.4 + 0.10*0.8 + 0.25*0.9 = 0.635 -> 63.5
         score = compute_risk_score(make(victim=0.6, water=0.4, det=0.8, flood=0.2, size=0.9))
-        assert score == 56.0
+        assert score == 63.5
 
     def test_rounding(self):
-        assert compute_risk_score(make(0.33333, 0, 0, 0, 0)) == 10.0
+        assert compute_risk_score(make(0.33333, 0, 0, 0, 0)) == 11.7
+
+    def test_interaction_bonus(self):
+        # victim > 0.5 AND water > 0.5 -> +10 pts bonus
+        f = make(victim=0.6, water=0.6, det=0.5, flood=0.5, size=0.5)
+        # base: 0.35*0.6 + 0.30*0.6 + 0.10*0.5 + 0.25*0.5 = 0.565 -> 56.5
+        # + bonus 10 -> 66.5
+        assert compute_risk_score(f) == 66.5
+
+    def test_no_bonus_below_threshold(self):
+        # victim = 0.5 is NOT > 0.5 -> no bonus
+        f = make(victim=0.5, water=0.6, det=0.5, flood=0.5, size=0.5)
+        # base: 0.35*0.5 + 0.30*0.6 + 0.10*0.5 + 0.25*0.5 = 0.53 -> 53.0
+        assert compute_risk_score(f) == 53.0
 
 
 class TestPriorityLevel:
     @pytest.mark.parametrize("score,level", [
-        (100, "CRITICAL"), (80, "CRITICAL"), (79.9, "HIGH"),
-        (60, "HIGH"), (59.9, "MEDIUM"), (40, "MEDIUM"),
-        (39.9, "LOW"), (0, "LOW"),
+        (100, "CRITICAL"), (70, "CRITICAL"), (69.9, "HIGH"),
+        (50, "HIGH"), (49.9, "MEDIUM"), (30, "MEDIUM"),
+        (29.9, "LOW"), (0, "LOW"),
     ])
     def test_boundaries(self, score, level):
         assert priority_level(score) == level
