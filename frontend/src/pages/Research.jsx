@@ -76,8 +76,8 @@ export default function Research() {
   const victimAblation = results.victim_ablation_1786888120;
   const e2e = results.end_to_end_1786870413;
 
-  const thresholdData = ablation.threshold_sweep.map((row) => ({
-    threshold: row.threshold,
+  const thresholdData = Object.entries(ablation.threshold_sweep).map(([thr, row]) => ({
+    threshold: parseFloat(thr),
     IoU: row.iou,
     Precision: row.precision,
     Recall: row.recall,
@@ -150,7 +150,7 @@ export default function Research() {
                 />
               </div>
               <MetricRow metrics={[
-                { value: segData.splits.test.iou * 100, label: 'IoU', color: 'sky' },
+                { value: segData.splits.test.mean_iou * 100, label: 'IoU', color: 'sky' },
                 { value: segData.splits.test.precision * 100, label: 'Precision', color: 'blue' },
                 { value: segData.splits.test.recall * 100, label: 'Recall', color: 'green' },
               ]} />

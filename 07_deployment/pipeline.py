@@ -187,12 +187,40 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
 
     mask_pil = Image.fromarray((mask_np * 255).astype(np.uint8))
     combined = pil_image.copy().convert("RGBA")
-    water_tint = Image.new("RGBA", combined.size, (37, 99, 235, 140))
+    # Solid blue (#3B82F6) on water areas — alpha=255 for fully opaque.
+    water_tint = Image.new("RGBA", combined.size, (59, 130, 246, 255))
     combined.paste(water_tint, (0, 0), mask_pil.convert("L"))
+
+    # Draw bright cyan contour outlines around water regions so even small
+    # patches are visible at screen resolution.
+    contours, _ = cv2.findContours(
+        mask_np.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    overlay_arr = np.array(combined)
+    cv2.drawContours(overlay_arr, contours, -1, (0, 255, 255, 255), 2)
+    combined = Image.fromarray(overlay_arr)
+
+    # Raw binary mask as separate base64 for frontend side-by-side view.
+    mask_rgb = Image.fromarray(
+        np.stack([mask_np * 255, mask_np * 255, mask_np * 255], axis=-1).astype(np.uint8)
+    )
+
+    # Resize overlay and mask for reasonable API payload size (max 1200px).
+    max_dim = 1200
+    scale = min(max_dim / img_w, max_dim / img_h, 1.0)
+    if scale < 1.0:
+        resized_w, resized_h = int(img_w * scale), int(img_h * scale)
+        combined = combined.resize((resized_w, resized_h), Image.BILINEAR)
+        mask_rgb = mask_rgb.resize((resized_w, resized_h), Image.NEAREST)
 
     buf = io.BytesIO()
     combined.save(buf, format="PNG")
     overlay_b64 = base64.b64encode(buf.getvalue()).decode()
+
+    # Raw binary mask as separate base64 for frontend side-by-side view.
+    mask_buf = io.BytesIO()
+    mask_rgb.save(mask_buf, format="PNG")
+    mask_b64 = base64.b64encode(mask_buf.getvalue()).decode()
 
     result["segmentation"] = {
         "water_coverage_pct": round(float(water_pct), 2),
@@ -200,6 +228,7 @@ def run_pipeline(pil_image, *, classifier, segmenter, detector, victim_classifie
         "total_pixels": int(total_pixels),
         "max_sigmoid": round(float(sigmoid_full.max()), 4),
         "overlay_image_b64": overlay_b64,
+        "mask_image_b64": mask_b64,
         "time_ms": round(times["segmentation"] * 1000),
     }
 
