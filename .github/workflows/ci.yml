@@ -23,6 +23,7 @@ jobs:
           pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
           sed '/^torch==/d;/^torchvision==/d' requirements.txt > req-ci.txt
           pip install -r req-ci.txt
+          pip install pytest
 
       - name: Run tests
         env:
