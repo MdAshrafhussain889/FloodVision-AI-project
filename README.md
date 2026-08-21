@@ -1,113 +1,127 @@
-# 🌊 FloodVision AI
+# FloodVision AI
 
-> End-to-end AI system for flood detection and victim rescue prioritization from aerial/drone imagery.
+An AI-powered system that detects floods in images and identifies people who need rescue first. It is built for rescue teams working with drone or aerial imagery during flood disasters.
 
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688)
 ![React](https://img.shields.io/badge/Frontend-React%2019-61dafb)
 ![PyTorch](https://img.shields.io/badge/Deep%20Learning-PyTorch-ee4c2c)
 
-FloodVision AI analyzes a single image through a **7-stage inference pipeline** — flood classification → water segmentation → person detection → water-overlap computation → victim labeling → risk scoring → priority ranking — combining four specialized neural networks with a classical CV fallback to tell rescue teams **who needs help first**.
+## How It Works
 
-## 🧠 How It Works
+When an image is uploaded, the system runs a 7-stage pipeline:
 
 ```mermaid
 flowchart LR
-    A[Input Image] --> B{Flood?<br/>EfficientNet-V2-S}
-    B -- No --> X[Not a flood scene]
-    B -- Yes --> C[Water Segmentation<br/>U-Net + EfficientNet-B4]
+    A[Input Image] --> B{Flood Detection<br/>EfficientNet-V2-S}
+    B -- Not a flood --> X[Stop here]
+    B -- Flood --> C[Water Segmentation<br/>U-Net + EfficientNet-B4]
     C --> D[Person Detection<br/>YOLO11m]
-    D --> E[Water Overlap<br/>per person bbox]
+    D --> E[Water Overlap<br/>per person]
     E --> F[Victim Classification<br/>ResNet-18]
-    F --> G[Risk Scoring 0–100<br/>+ Priority Ranking]
+    F --> G[Risk Score and<br/>Priority Ranking]
 ```
 
-**Key design decisions:**
+1. **Flood classification** - checks if the image shows a flood scene. If not, the process stops here.
+2. **Water segmentation** - finds all water areas in the image.
+3. **Person detection** - locates every person in the scene.
+4. **Water overlap** - measures how much water surrounds each person.
+5. **Victim classification** - estimates if a person is actually a victim.
+6. **Risk scoring** - gives each person a score from 0 to 100.
+7. **Priority ranking** - sorts people by who needs rescue first.
 
-- **Early exit** — non-flood images skip all downstream stages
-- **Classical fallback** — if the neural segmenter's sigmoid peaks below 0.15, a blue-dominance + morphological-cleanup detector takes over, so segmentation never fails on out-of-domain imagery
-- **Weak supervision** — the victim classifier is trained against *water-overlap proxy labels* instead of hand-labeled victim data
-- **Risk engine** — weighted score (water overlap dominant at 0.45, victim floor at 35 pts, interaction bonus) mapped to `CRITICAL ≥ 70 · HIGH ≥ 50 · MEDIUM ≥ 30 · LOW < 30`
+Scores map to four levels: CRITICAL (70+), HIGH (50+), MEDIUM (30+), and LOW (below 30).
 
-## 📊 Results Highlights
+### Key Design Decisions
+
+- **Early exit**: non-flood images skip all remaining stages, saving time.
+- **Classical fallback**: if the neural segmenter is not confident, a color-based water detector takes over. The pipeline never fails on segmentation.
+- **Weak supervision**: the victim classifier was trained using water-overlap labels instead of hand-labeled victim data.
+- **Weighted risk engine**: water overlap carries the most weight, so people standing deep in water rank higher.
+
+## Results
 
 | Model | Task | Metric |
 |---|---|---|
-| EfficientNet-V2-S | Flood classification | **0.88 macro-F1** (test) |
-| U-Net (EffNet-B4) | Water segmentation | IoU-based eval — see docs |
-| YOLO11m | Person detection | fine-tuned on flood imagery |
-| ResNet-18 | Victim classification | validated vs proxy labels |
+| EfficientNet-V2-S | Flood classification | 0.88 macro-F1 on test set |
+| U-Net (EfficientNet-B4) | Water segmentation | See documentation for IoU results |
+| YOLO11m | Person detection | Fine-tuned on flood imagery |
+| ResNet-18 | Victim classification | Validated against proxy labels |
 
-Full evaluation (ablations, cross-domain tests, threshold sweeps): [`docs/FloodVision_AI_Documentation.md`](docs/FloodVision_AI_Documentation.md)
+Full evaluation details, ablation studies, and threshold analysis are in [docs/FloodVision_AI_Documentation.md](docs/FloodVision_AI_Documentation.md).
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-├── 01_data_collection/     # Dataset download scripts
-├── 02_data_preprocessing/  # Per-dataset preprocessing (FloodNet, MEDIC, Sen1Floods11…)
-├── 05_training/            # Training entry points (4 models)
-├── 06_evaluation/          # Metrics, ablations, cross-domain eval
-├── 07_deployment/          # FastAPI backend (api.py, pipeline.py, config.py)
-├── frontend/               # React 19 + Vite + Tailwind web app
-├── models/                 # Trained weights (downloaded, not in git)
-├── scripts/
-│   └── download_weights.py # Pull weights from Hugging Face
-├── tests/                  # Pytest suite (pipeline, API, prioritization…)
-├── utils/                  # Shared: risk scoring, transforms, datasets, paths
-└── run_pipeline.py         # Orchestrator: download → preprocess → train → evaluate → deploy
+├── 01_data_collection/     Dataset download scripts
+├── 02_data_preprocessing/  Preprocessing for each dataset
+├── 05_training/            Training scripts for all 4 models
+├── 06_evaluation/          Metrics, ablations, cross-domain tests
+├── 07_deployment/          FastAPI backend (API, pipeline, config)
+├── frontend/               React web application
+├── models/                 Trained weights (downloaded separately)
+├── scripts/                Weight download helper
+├── tests/                  Pytest test suite
+├── utils/                  Shared code: risk scoring, transforms, paths
+└── run_pipeline.py         Runs the full workflow end to end
 ```
 
-Model weights are hosted on Hugging Face ([`MDHUSAAINASHRAF/floodvision-weights`](https://huggingface.co/MDHUSAAINASHRAF/floodvision-weights)) — too large for git.
+Model weights are hosted on [Hugging Face](https://huggingface.co/MDHUSAAINASHRAF/floodvision-weights) because they are too large for GitHub.
 
-## 🚀 Quickstart
+## Getting Started
 
-### 1. Download model weights (~238 MB)
+### Step 1: Download model weights (about 238 MB)
 
 ```bash
 pip install huggingface-hub
 python scripts/download_weights.py
 ```
 
-### 2. Run the backend
+### Step 2: Start the backend
 
 ```bash
 pip install -r requirements.txt
 cd 07_deployment
 uvicorn api:app --host 0.0.0.0 --port 5678
-# Health check: http://localhost:5678/api/health
 ```
 
-### 3. Run the frontend
+Check http://localhost:5678/api/health to confirm it is running.
+
+### Step 3: Start the frontend
 
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:5173 (proxies /api → :5678 in dev)
+npm run dev
 ```
 
-## 🔌 API Reference
+Open http://localhost:5173 in your browser. In development, API calls are proxied to the backend automatically.
+
+## API Reference
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/health` | Service status + which models are loaded |
-| `POST` | `/api/inference` | Analyze an image (jpg/png/webp/bmp/tiff ≤ 10 MB) |
-| `POST` | `/api/inference/video` | Frame-by-frame video analysis (mp4/mov/avi/mkv/webm ≤ 50 MB) |
+| GET | `/api/health` | Service status and loaded models |
+| POST | `/api/inference` | Analyze an image (jpg, png, webp, bmp, tiff; max 10 MB) |
+| POST | `/api/inference/video` | Analyze a video frame by frame (mp4, mov, avi, mkv, webm; max 50 MB) |
 
-Auth: send `Authorization: Bearer <token>` when `FLOODVISION_API_TOKEN` is configured; unset = open dev mode.
+If the `FLOODVISION_API_TOKEN` environment variable is set, requests must include the header `Authorization: Bearer <token>`. If it is not set, the API runs in open development mode.
 
-## ☁️ Deployment (single URL)
+## Deployment
 
-| Piece | Platform | Notes |
+The project runs on two platforms behind a single URL:
+
+| Part | Platform | Details |
 |---|---|---|
-| Backend | [Render](https://render.com) | Blueprint in `render.yaml`; downloads weights at build; lazy-loads models |
-| Frontend | [Vercel](https://vercel.com) | `vercel.json` proxies `/api/*` to Render → **one public URL**, no CORS pain |
+| Backend | Render | Configured in `render.yaml`; downloads weights during build |
+| Frontend | Vercel | Proxies `/api/*` requests to Render, so users see one URL |
 
-## 🧪 Tests
+## Running Tests
 
 ```bash
 pytest tests/
 ```
 
-## 🙏 Data Credits
+## Data Credits
 
-Trained on [FloodNet](https://github.com/BinaLab/FloodNet-Supervised_v1.0), [MEDIC](https://arxiv.org/abs/2111.00508), [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11), and custom flood imagery.
+This project uses data from [FloodNet](https://github.com/BinaLab/FloodNet-Supervised_v1.0), [MEDIC](https://arxiv.org/abs/2111.00508), [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11), and custom collected flood imagery.
