@@ -5,6 +5,7 @@ prioritization path. Used by both the image and video API routes, so behavior
 (and any future fixes) cannot silently diverge.
 """
 import io
+import os
 import base64
 import time
 
@@ -35,6 +36,18 @@ from annotation import draw_detection_label
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
+# Low-memory mode (small containers, e.g. Render free tier): single torch
+# thread pool and optional disabling of the auxiliary victim classifier.
+LOW_MEMORY = os.environ.get("FLOODVISION_LOW_MEMORY", "").strip() == "1"
+if LOW_MEMORY:
+    torch.set_num_threads(1)
+
+
+def _load_state(path):
+    """Load a checkpoint with mmap so tensors are paged from disk on demand
+    instead of being fully resident (large RAM saving on small containers)."""
+    return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+
 
 @torch.no_grad()
 def load_classifier():
@@ -44,7 +57,7 @@ def load_classifier():
     try:
         model = efficientnet_v2_s(weights=None)
         model.classifier[1] = nn.Linear(model.classifier[1].in_features, 2)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        model.load_state_dict(_load_state(path))
         return model.to(DEVICE).eval()
     except Exception as e:
         print(f"Failed to load classifier: {e}")
@@ -58,7 +71,7 @@ def load_segmenter():
         return None
     try:
         model = smp.Unet(encoder_name="efficientnet-b4", encoder_weights=None, in_channels=3, classes=1)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        model.load_state_dict(_load_state(path))
         return model.to(DEVICE).eval()
     except Exception as e:
         print(f"Failed to load segmenter: {e}")
@@ -79,13 +92,16 @@ def load_detector():
 
 @torch.no_grad()
 def load_victim_classifier():
+    if os.environ.get("FLOODVISION_DISABLE_VICTIM", "").strip() == "1":
+        print("Victim classifier disabled (FLOODVISION_DISABLE_VICTIM=1)")
+        return None
     path = MODELS_DIR / "victim_classifier.pth"
     if not path.exists():
         return None
     try:
         model = resnet18(weights=None)
         model.fc = nn.Linear(model.fc.in_features, 2)
-        model.load_state_dict(torch.load(path, map_location=DEVICE, weights_only=True))
+        model.load_state_dict(_load_state(path))
         return model.to(DEVICE).eval()
     except Exception as e:
         print(f"Failed to load victim classifier: {e}")

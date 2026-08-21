@@ -99,7 +99,7 @@ def health():
         status = {name: model is not None for name, model in _models.items()}
         loaded = sum(status.values())
     else:
-        status = {name: None for name in (
+        status = {name: False for name in (
             "classifier", "segmenter", "detector", "victim_classifier",
         )}
         loaded = 0

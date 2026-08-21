@@ -9,5 +9,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"
+      - key: FLOODVISION_LOW_MEMORY
+        value: "1"
+      - key: FLOODVISION_DISABLE_VICTIM
+        value: "1"
       - key: FLOODVISION_API_TOKEN
         sync: false   # set a strong random token in the Render dashboard
