@@ -4,8 +4,10 @@ data/raw/
 data/processed/
 
 # ── Models ──────────────────────────────────────────────────────────────────
-# Trained weights in models/ ARE committed so the project runs out of the box.
-# Only the base YOLO checkpoints at the repo root are excluded.
+# Trained weights are NOT stored in git (too large for GitHub). They are
+# hosted on Hugging Face: https://huggingface.co/MDHUSAAINASHRAF/floodvision-weights
+# Download them with: python scripts/download_weights.py
+/models/
 /yolo11m.pt
 /yolo11n.pt
 /yolo26n.pt

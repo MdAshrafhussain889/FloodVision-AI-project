@@ -23,7 +23,7 @@ from config import (
     ALLOWED_IMAGE_FORMATS, ALLOWED_VIDEO_FORMATS,
 )
 
-app = FastAPI(title="FloodVision AI API", version="3.0.0")
+app = FastAPI(title="FloodVision AI API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -72,27 +72,43 @@ def _load_image(contents: bytes) -> Image.Image:
         raise HTTPException(413, "Image dimensions too large")
     return ImageOps.exif_transpose(image).convert("RGB")
 
-classifier = load_classifier()
-segmenter = load_segmenter()
-detector = load_detector()
-victim_classifier = load_victim_classifier()
+_models: dict = {}
+_initialized = False
 
-model_status = {
-    "classifier": classifier is not None,
-    "segmenter": segmenter is not None,
-    "detector": detector is not None,
-    "victim_classifier": victim_classifier is not None,
-}
+
+def _ensure_models():
+    """Lazy-load models on first inference request.
+
+    Keeps process startup light so /api/health responds immediately (Render
+    health checks pass before weights are downloaded/loaded), and defers the
+    full memory cost until the API is actually used.
+    """
+    global _initialized
+    if _initialized:
+        return
+    _models["classifier"] = load_classifier()
+    _models["segmenter"] = load_segmenter()
+    _models["detector"] = load_detector()
+    _models["victim_classifier"] = load_victim_classifier()
+    _initialized = True
 
 
 @app.get("/api/health")
 def health():
-    loaded = sum(1 for v in model_status.values() if v)
+    if _initialized:
+        status = {name: model is not None for name, model in _models.items()}
+        loaded = sum(status.values())
+    else:
+        status = {name: None for name in (
+            "classifier", "segmenter", "detector", "victim_classifier",
+        )}
+        loaded = 0
     return {
         "status": "ok",
         "device": DEVICE.upper(),
-        "models": model_status,
+        "models": status,
         "models_loaded": f"{loaded}/4",
+        "initialized": _initialized,
     }
 
 
@@ -101,12 +117,13 @@ async def inference(file: UploadFile = File(...), _: None = Depends(require_auth
     contents = _check_upload(file, ALLOWED_IMAGE_FORMATS, MAX_IMAGE_BYTES, "image/")
     image = _load_image(contents)
 
+    _ensure_models()
     result = run_pipeline(
         image,
-        classifier=classifier,
-        segmenter=segmenter,
-        detector=detector,
-        victim_classifier=victim_classifier,
+        classifier=_models["classifier"],
+        segmenter=_models["segmenter"],
+        detector=_models["detector"],
+        victim_classifier=_models["victim_classifier"],
     )
 
     if "error" in result:
@@ -144,6 +161,8 @@ async def inference_video(file: UploadFile = File(...), _: None = Depends(requir
         frame_idx = 0
         t_start = time.time()
 
+        _ensure_models()
+
         while True:
             ret, frame = cap.read()
             if not ret:
@@ -154,10 +173,10 @@ async def inference_video(file: UploadFile = File(...), _: None = Depends(requir
 
                 frame_result = run_pipeline(
                     pil_img,
-                    classifier=classifier,
-                    segmenter=segmenter,
-                    detector=detector,
-                    victim_classifier=victim_classifier,
+                    classifier=_models["classifier"],
+                    segmenter=_models["segmenter"],
+                    detector=_models["detector"],
+                    victim_classifier=_models["victim_classifier"],
                 )
 
                 # Encode the raw frame as base64 for display
