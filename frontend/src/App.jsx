@@ -9,7 +9,7 @@ import Pipeline from './pages/Pipeline';
 
 export default function App() {
   return (
-    <div className="min-h-screen bg-dark-bg flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       <Navbar />
       <main className="flex-1">
         <AnimatePresence mode="wait">

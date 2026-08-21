@@ -2,10 +2,10 @@
 @import "tailwindcss";
 
 @theme {
-  --color-dark-bg: #0F172A;
-  --color-dark-card: #1E293B;
-  --color-dark-border: #334155;
-  --color-flood: #38BDF8;
+  --color-dark-bg: #F8FAFC;
+  --color-dark-card: #FFFFFF;
+  --color-dark-border: #E2E8F0;
+  --color-flood: #0EA5E9;
   --color-victim: #EF4444;
   --color-safe: #22C55E;
   --color-warning: #F59E0B;
@@ -14,10 +14,16 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
+* {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  background: #0F172A;
-  color: #F8FAFC;
+  background-color: #F8FAFC;
+  background-image: radial-gradient(circle, rgba(0,0,0,0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: #1E293B;
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -29,10 +35,10 @@ body {
   flex-direction: column;
 }
 
-::-webkit-scrollbar { width: 8px; }
-::-webkit-scrollbar-track { background: #0F172A; }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #475569; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.08); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.15); }
 
 @keyframes pulse-ring {
   0% { transform: scale(0.8); opacity: 1; }
@@ -43,9 +49,18 @@ body {
   to { stroke-dashoffset: -20; }
 }
 
+@keyframes dash-flow-down {
+  to { stroke-dashoffset: -16; }
+}
+
 .animate-pulse-ring { animation: pulse-ring 1.5s ease-out infinite; }
 .animate-dash-flow { animation: dash-flow 1s linear infinite; }
+.animate-dash-flow-down { animation: dash-flow-down 0.8s linear infinite; }
 
-.gauge-circle {
-  transition: stroke-dashoffset 1s ease-out;
+@keyframes data-drop {
+  0%   { cy: 2;  opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { cy: 30; opacity: 0; }
 }
+.animate-data-drop { animation: data-drop 1.8s linear infinite; }

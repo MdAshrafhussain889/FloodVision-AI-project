@@ -1,9 +1,12 @@
-# Python 3.9 (tested on the project's reference environment)
+# Python 3.11 (Render deployment target)
+# CPU-only torch wheels: PyPI's default linux wheels bundle CUDA (~2GB+),
+# which Render does not need.
+--extra-index-url https://download.pytorch.org/whl/cpu
 fastapi==0.128.8
 uvicorn[standard]==0.39.0
 python-multipart==0.0.20
-torch==2.6.0+cu124
-torchvision==0.21.0+cu124
+torch==2.6.0+cpu
+torchvision==0.21.0+cpu
 segmentation-models-pytorch==0.5.0
 Pillow==11.3.0
 numpy==2.0.2
@@ -11,6 +14,7 @@ pandas==2.3.3
 ultralytics==8.4.87
 scikit-learn==1.6.1
 tifffile==2024.8.30
-opencv-python==5.0.0
+opencv-python-headless==5.0.0.93
 psutil==7.2.2
 gdown==5.2.2
+huggingface-hub>=0.36

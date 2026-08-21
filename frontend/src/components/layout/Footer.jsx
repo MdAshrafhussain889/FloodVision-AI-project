@@ -1,24 +1,47 @@
 import { Waves } from 'lucide-react';
 
+const techStack = [
+  { name: 'PyTorch', bg: 'bg-orange-50', text: 'text-orange-600', border: 'border-orange-100' },
+  { name: 'FastAPI', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-100' },
+  { name: 'React', bg: 'bg-blue-50', text: 'text-blue-600', border: 'border-blue-100' },
+  { name: 'Tailwind', bg: 'bg-sky-50', text: 'text-sky-600', border: 'border-sky-100' },
+];
+
 export default function Footer() {
   return (
-    <footer className="border-t border-dark-border bg-dark-bg mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col items-center gap-4">
-          <div className="flex items-center gap-2 text-slate-400">
-            <Waves className="w-4 h-4 text-flood" />
-            <span className="text-sm">FloodVision AI</span>
+    <footer className="mt-auto border-t border-slate-200 bg-white">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="flex flex-col items-center gap-5">
+
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+              <Waves className="w-3.5 h-3.5 text-white" />
+            </div>
+            <span className="text-sm font-semibold">
+              <span className="text-slate-700">FloodVision</span>
+              <span className="text-primary">AI</span>
+            </span>
           </div>
+
+          <p className="text-sm text-slate-500">
+            4-stage deep learning pipeline
+          </p>
+
           <div className="flex flex-wrap justify-center gap-2">
-            {['PyTorch', 'FastAPI', 'React', 'Tailwind CSS'].map((t) => (
-              <span key={t} className="px-2.5 py-1 text-xs rounded-full bg-dark-card border border-dark-border text-slate-400">
-                {t}
+            {techStack.map(({ name, bg, text, border }) => (
+              <span
+                key={name}
+                className={`px-3 py-1 text-xs font-medium rounded-full border ${bg} ${text} ${border}`}
+              >
+                {name}
               </span>
             ))}
           </div>
-          <p className="text-xs text-slate-500">
-            Built with PyTorch + React | FloodVision AI © 2026
+
+          <p className="text-xs text-slate-500 mt-2">
+            &copy; 2026 FloodVision AI
           </p>
+
         </div>
       </div>
     </footer>

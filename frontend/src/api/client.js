@@ -22,3 +22,20 @@ export async function postInference(file) {
   }
   return res.json();
 }
+
+export async function postVideoInference(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const token = import.meta.env.VITE_API_TOKEN || '';
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(`${API_BASE}/api/inference/video`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `Video inference failed: ${res.status}`);
+  }
+  return res.json();
+}

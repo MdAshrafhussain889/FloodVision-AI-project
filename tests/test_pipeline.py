@@ -105,11 +105,13 @@ class TestFullPipeline:
     def test_water_overlap_and_risk(self, img):
         r = run_pipeline(img, classifier=_Cls(0.99), segmenter=_Seg(value=5.0), detector=_Det(box(img)), victim_classifier=_Vic(p=0.99))
         p = r["prioritization"]["ranked_persons"][0]
-        # box fully covered by water mask
+        # box fully covered by water mask (all 1s) → water_overlap stays 1.0
+        # even with bbox dilation
         assert p["water_overlap"] == 1.0
         assert p["is_victim"] is True
-        # 0.35*0.99 + 0.30*1.0 + 0.25*0.16 + 0.10*0.9 + 0.10(bonus) = 0.8765 -> 87.7
-        assert p["risk_score"] == pytest.approx(87.7)
+        # V2 formula: 0.45*1.0 + 0.25*0.16 + 0.20*0.9 + 0.10*0.99 = 0.769
+        # + bonus 0.10 (is_victim + water > 0.5) → 0.869 → 86.9
+        assert p["risk_score"] == pytest.approx(86.9)
         assert p["priority"] == "CRITICAL"
 
     def test_ranked_sorted_desc(self, img):
@@ -128,8 +130,17 @@ class TestFullPipeline:
 
         r = run_pipeline(img, classifier=_Cls(0.99), segmenter=_Seg(), detector=_Det(box(img)), victim_classifier=BrokenVic())
         p = r["prioritization"]["ranked_persons"][0]
-        assert p["victim_probability"] == 0.5
-        assert p["is_victim"] is False
+        # Classifier failed -> victim_prob defaults to 0.0 (auxiliary only)
+        assert p["victim_probability"] == 0.0
+        # Label is decided by water_overlap, not the classifier.
+        # Segmenter value=5.0 -> mask all 1s -> water_overlap=1.0 -> is_victim=True
+        assert p["is_victim"] is True
+        assert p["water_overlap"] == 1.0
+        # V2 formula with victim_prob=0.0: still HIGH/CRITICAL because
+        # water_overlap dominates and victim floor applies
+        # 0.45*1.0 + 0.25*0.16 + 0.20*0.9 + 0.10*0.0 = 0.67 + bonus 0.10 → 0.77
+        assert p["risk_score"] == pytest.approx(77.0)
+        assert p["priority"] == "CRITICAL"
 
 
 class TestMissingModels:
