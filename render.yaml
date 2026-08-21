@@ -3,10 +3,11 @@ services:
     name: floodvision-api
     runtime: python
     plan: free
-    pythonVersion: "3.11.9"
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt && python scripts/download_weights.py
     startCommand: cd 07_deployment && uvicorn api:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
       - key: FLOODVISION_API_TOKEN
         sync: false   # set a strong random token in the Render dashboard
